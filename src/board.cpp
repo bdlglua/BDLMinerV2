@@ -184,7 +184,17 @@ void begin() {
     // 04h: 85 85 52) tells them apart.
     uint32_t id = lcd.getPanel()->readCommand(0x04, 0, 3);
     logf("[board] display ID %06X\n", (unsigned)(id & 0xFFFFFF));
-    if ((id & 0xFF) == 0x85 && (id >> 16 & 0xFF) == 0x52) {
+#ifndef CYD_ST7789_LCMCTRL
+#define CYD_ST7789_LCMCTRL 0x20   // XBGR only (0x40 XMY flips the picture vertically)
+#endif
+#ifdef CYD_FORCE_ST7789
+    // Build for the CYD boards with two USB ports whose ID is not the one
+    // below (issue #65): the ST7789 set-up is applied whatever the ID reads.
+    const bool st7789 = true;
+#else
+    const bool st7789 = (id & 0xFF) == 0x85 && (id >> 16 & 0xFF) == 0x52;
+#endif
+    if (st7789) {
         lcd.invertDisplay(true);
         // The ILI9341 sequence writes 0x23 to register C0h, which an ST7789
         // reads as LCMCTRL: its bits XOR the MADCTL ones (0x20 XBGR, 0x02 XMV,
@@ -194,9 +204,11 @@ void begin() {
         // MADCTL) and drop the two orientation bits.
         lcd.startWrite();
         lcd.writeCommand(0xC0);
-        lcd.writeData(0x20);
+        lcd.writeData(CYD_ST7789_LCMCTRL);
         lcd.endWrite();
-        logf("[board] ST7789 display (CYD with two USB ports): colours inverted, LCMCTRL 20h\n");
+        logf("[board] ST7789 display (CYD with two USB ports): colours inverted, LCMCTRL %02Xh\n", (unsigned)CYD_ST7789_LCMCTRL);
+    } else {
+        logf("[board] ILI9341 display assumed: the ID is not 85xx52 (an ST7789 board shows mirrored text)\n");
     }
 #endif
 #ifdef BOARD_GAMMA601

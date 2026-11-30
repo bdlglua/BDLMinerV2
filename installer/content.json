@@ -91,6 +91,7 @@
     {"env":"lilygo-t-display","name":"LilyGO T-Display","chip":"ESP32","family":"esp32","display":"ST7789 · 135 × 240","source":"https://github.com/Xinyuan-LilyGO/TTGO-T-Display"},
     {"env":"lilygo-t-display-s3","name":"LilyGO T-Display-S3","chip":"ESP32-S3","family":"s3","display":"ST7789 · 170 × 320","image":"assets/boards/lilygo-t-display-s3.webp","source":"https://github.com/Xinyuan-LilyGO/T-Display-S3"},
     {"env":"esp32-2432s028r","name":"Cheap Yellow Display","chip":"ESP32 · ESP32-2432S028R","family":"esp32","display":"ILI9341 · 320 × 240","source":"https://github.com/bdlglua/BDLMinerV2#supported-boards"},
+    {"env":"esp32-2432s028r-st7789","name":"Cheap Yellow Display (2 USB)","chip":"ESP32 · ESP32-2432S028R, micro-USB + USB-C","family":"esp32","display":"ST7789 · 320 × 240","source":"https://github.com/bdlglua/BDLMinerV2#supported-boards"},
     {"env":"esp32-headless","name":"ESP32","chip":"ESP32 · headless / sans écran","family":"esp32","display":"—","source":"https://github.com/bdlglua/BDLMinerV2#supported-boards"},
     {"env":"esp32s3-headless","name":"ESP32-S3","chip":"ESP32-S3 · headless / sans écran","family":"s3","display":"—","source":"https://github.com/bdlglua/BDLMinerV2#supported-boards"},
     {"env":"esp32s2-headless","name":"ESP32-S2","chip":"ESP32-S2 · headless / sans écran","family":"s2c3","display":"—","source":"https://github.com/bdlglua/BDLMinerV2#supported-boards"},
