@@ -125,7 +125,19 @@ jobs:
       # 6.2.0.post1, read as 6.2.0-post.1 < 6.2.0); the libraries are in place
       # by then, so the packaging below builds against them as usual.
       - name: Rebuild ESP-IDF for this board (custom_sdkconfig)
-        run: pio run -e "${{ matrix.env }}" > build-idf.log 2>&1 || tail -40 build-idf.log
+        run: |
+          set +e
+          pio run -e "${{ matrix.env }}" > build-idf.log 2>&1
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "ESP-IDF rebuild OK"
+          elif grep -q "IncompatiblePlatform" build-idf.log; then
+            echo "::warning::Known pioarduino penv refusal (IncompatiblePlatform), continuing: libraries are in place."
+          else
+            tail -80 build-idf.log
+            exit "$status"
+          fi
       - name: Build and package USB images from a clean checkout
         run: python3 tools/make_release.py --unsigned "${{ matrix.env }}"
       - uses: actions/upload-artifact@v7
