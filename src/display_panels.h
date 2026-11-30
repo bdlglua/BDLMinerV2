@@ -169,6 +169,11 @@ public:
         p.pin_rst = -1;
         p.panel_width = 240;
         p.panel_height = 320;
+#ifdef CYD_OFFSET_ROTATION
+        // LovyanGFX: 0..3 turn the picture, 4..7 also flip it upside down. For the
+        // CYD with two USB ports whose picture comes out flipped (issue #65).
+        p.offset_rotation = CYD_OFFSET_ROTATION;
+#endif
         panel_.config(p);
 
         auto l = light_.config();

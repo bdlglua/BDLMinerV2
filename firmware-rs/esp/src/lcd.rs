@@ -273,6 +273,14 @@ impl Lcd {
                     st7789 = true;
                     log::warn!("[ui] ST7789 display (CYD with two USB ports): colours inverted, LCMCTRL 20h");
                 }
+            } else {
+                log::warn!("[ui] display ID unreadable (no answer on MISO)");
+            }
+            if cfg!(feature = "cyd-st7789") && !st7789 {
+                // Forced build (issue #65): whatever the ID reads.
+                invert = !invert;
+                st7789 = true;
+                log::warn!("[ui] ST7789 set-up forced by the build: colours inverted, LCMCTRL 20h");
             }
         }
         let io = open_io(&bus, None)?;

@@ -8,7 +8,8 @@ import tempfile
 
 CHIPS = {'esp32': 0, 'esp32s2': 2, 'esp32s3': 9, 'esp32c3': 5}
 ENV_CHIPS = {**dict.fromkeys(('m5stickc-plus2', 'm5stack-esp32', 'lilygo-t-display',
-                             'esp32-2432s028r', 'esp32-headless'), 'esp32'),
+                             'esp32-2432s028r', 'esp32-2432s028r-st7789',
+                             'esp32-headless'), 'esp32'),
              **dict.fromkeys(('m5stack-s3', 'lilygo-t-display-s3', 'esp32s3-headless',
                              'bitaxe-gamma-601', 'nerdnos'), 'esp32s3'),
              'esp32s2-headless': 'esp32s2', 'esp32c3-headless': 'esp32c3'}

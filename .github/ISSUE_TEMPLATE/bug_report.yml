@@ -19,6 +19,7 @@ body:
         - LilyGO T-Display-S3 (lilygo-t-display-s3)
         - NerdNOS (nerdnos)
         - CYD ESP32-2432S028R (esp32-2432s028r)
+        - CYD ESP32-2432S028R with two USB ports, ST7789 (esp32-2432s028r-st7789)
         - ESP32 without screen (esp32-headless)
         - ESP32-S3 without screen (esp32s3-headless)
         - ESP32-S2 without screen (esp32s2-headless)

@@ -610,8 +610,8 @@ class ArtifactTests(unittest.TestCase):
                 partial(root / 'inputs' / env, env, version)
             output = root / 'out'
             output.mkdir()
-            self.assertEqual(assemble(root / 'inputs', output, version), 12)
-            self.assertEqual(len(json.loads((output / 'boards.json').read_text())), 12)
+            self.assertEqual(assemble(root / 'inputs', output, version), 13)
+            self.assertEqual(len(json.loads((output / 'boards.json').read_text())), 13)
             self.assertEqual(json.loads((output / 'update.json').read_text())['assets'], [])
             target = root / 'inputs' / 'm5stickc-plus2' / 'm5stickc-plus2-firmware.bin'
             target.write_bytes(target.read_bytes() + b'corrupt')

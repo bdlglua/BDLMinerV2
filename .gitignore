@@ -40,3 +40,5 @@ firmware-rs/target/
 firmware-rs/esp/target/
 firmware-rs/esp/.embuild/
 bdlminer-data/
+/build*.log
+/cyd-flip*

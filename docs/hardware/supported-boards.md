@@ -9,7 +9,8 @@
 | `m5stack-s3` | AtomS3 / S3R / S3 Lite, CoreS3 / SE, Cardputer / ADV, StampS3, Dial, DinMeter, StickS3… | depends on model |
 | `lilygo-t-display` | LilyGO TTGO T‑Display (ESP32) | ST7789 135×240 |
 | `lilygo-t-display-s3` | LilyGO T‑Display‑S3 | ST7789 170×320 (parallel) |
-| `esp32-2432s028r` | ESP32‑2432S028R "Cheap Yellow Display" | ILI9341 320×240 |
+| `esp32-2432s028r` | ESP32‑2432S028R "Cheap Yellow Display" (one USB port) | ILI9341 320×240 |
+| `esp32-2432s028r-st7789` | ESP32‑2432S028R "Cheap Yellow Display" with two USB ports (micro‑USB + USB‑C) | ST7789 320×240 |
 | `esp32-headless` | any ESP32 board (LED on GPIO2) | — (serial + web) |
 | `esp32s3-headless` | any ESP32‑S3 board | — (serial + web) |
 | `esp32s2-headless` | any ESP32‑S2 board | — (serial + web) |

@@ -24,6 +24,10 @@ pub const BOARDS: &[(&str, &str)] = &[
     ("lilygo-t-display", "LilyGO T-Display"),
     ("lilygo-t-display-s3", "LilyGO T-Display-S3"),
     ("esp32-2432s028r", "ESP32-2432S028R (Cheap Yellow Display)"),
+    (
+        "esp32-2432s028r-st7789",
+        "ESP32-2432S028R, two USB ports / ST7789 (Cheap Yellow Display)",
+    ),
     ("esp32-headless", "ESP32 without a screen"),
     ("esp32s3-headless", "ESP32-S3 without a screen"),
     ("esp32s2-headless", "ESP32-S2 without a screen"),
