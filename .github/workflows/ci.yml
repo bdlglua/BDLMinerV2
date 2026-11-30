@@ -119,11 +119,18 @@ jobs:
           key: pio-${{ runner.os }}-${{ matrix.env }}-${{ hashFiles('platformio.ini') }}
           restore-keys: pio-${{ runner.os }}-${{ matrix.env }}-
       - run: pip install platformio==6.2.0
+      - name: Show PlatformIO versions
+        run: |
+          pio --version
+          ls ~/.platformio/penv/bin 2>/dev/null | head -20 || echo "no penv yet"
+          ~/.platformio/penv/bin/pio --version 2>/dev/null || echo "penv pio absent"
+      - name: Fix PlatformIO Core in pioarduino penv
+        run: |
+          if [ -x ~/.platformio/penv/bin/python ]; then
+            ~/.platformio/penv/bin/python -m pip install --force-reinstall --no-deps platformio==6.2.0
+            ~/.platformio/penv/bin/pio --version
+          fi
       # pioarduino hybrid compile: the first run rebuilds ESP-IDF
-      # with custom_sdkconfig and copies it into the framework. Its own child
-      # build may be refused (pioarduino's penv can carry PlatformIO
-      # 6.2.0.post1, read as 6.2.0-post.1 < 6.2.0); the libraries are in place
-      # by then, so the packaging below builds against them as usual.
       - name: Rebuild ESP-IDF for this board (custom_sdkconfig)
         run: |
           set +e
