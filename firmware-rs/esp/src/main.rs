@@ -75,7 +75,9 @@ fn board_identity() -> (&'static str, &'static str) {
     const ID: (&str, &str) = ("T-Display-S3", "lilygo-t-display-s3-rust\0");
     #[cfg(feature = "lilygo-t-display")]
     const ID: (&str, &str) = ("T-Display", "lilygo-t-display-rust\0");
-    #[cfg(feature = "cyd")]
+    #[cfg(feature = "cyd-st7789")]
+    const ID: (&str, &str) = ("CYD-2432S028R-ST7789", "esp32-2432s028r-st7789-rust\0");
+    #[cfg(all(feature = "cyd", not(feature = "cyd-st7789")))]
     const ID: (&str, &str) = ("CYD-2432S028R", "esp32-2432s028r-rust\0");
     #[cfg(not(any(
         feature = "gamma601",

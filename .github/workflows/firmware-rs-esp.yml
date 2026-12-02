@@ -81,6 +81,15 @@ jobs:
             features: cyd
             partitions: rust_4MB.csv
             flash: 4mb
+          # Two-USB CYD boards use an ST7789 whose display ID is not reliably
+          # readable. Ship a separate image with the controller and 180-degree
+          # rotation forced, rather than risking the ILI9341 variant.
+          - target: xtensa-esp32-espidf
+            mcu: esp32
+            board: esp32-2432s028r-st7789
+            features: cyd-st7789
+            partitions: rust_4MB.csv
+            flash: 4mb
           # ASIC boards: the BM1370 and BM1397 drivers in Rust (gamma601.rs,
           # nerdnos.rs).
           - target: xtensa-esp32s3-espidf

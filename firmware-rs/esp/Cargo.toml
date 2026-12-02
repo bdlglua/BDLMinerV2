@@ -29,8 +29,8 @@ m5stack = ["display"]
 lilygo-t-display = ["display"]
 lilygo-t-display-s3 = ["display"]
 cyd = ["display"]
-# CYD with two USB ports whose display ID is not recognised (issue #65): the
-# ST7789 set-up is forced. Local test build.
+# CYD with two USB ports whose display ID is not recognised (issue #65):
+# force the ST7789 controller and its 180-degree panel rotation.
 cyd-st7789 = ["cyd"]
 # ASIC boards: Rust drivers (src/gamma601.rs, src/nerdnos.rs):
 # Bitaxe Gamma 601 (BM1370, SSD1306 128x32) and NerdNOS (BM1397 on a

@@ -193,7 +193,7 @@ void settingsSanitize(Settings &settings) {
 // at the old default is raised once ("tmp75" marks it done, after a
 // successful save); any other saved choice, 0 included, is kept.
 static void raiseChipThermalDefaultOnce() {
-#if !defined(BOARD_ASIC) && !defined(DISPLAY_M5UNIFIED)
+#if !defined(BOARD_ASIC) && !defined(DISPLAY_M5UNIFIED) && !defined(CONFIG_IDF_TARGET_ESP32)
     Preferences p;
     if (!p.begin(kNamespace, true)) return;
     bool done = p.isKey("tmp75");
