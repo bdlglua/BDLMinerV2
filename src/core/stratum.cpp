@@ -2,7 +2,7 @@
 #include "bm1370.h"
 
 #include <ArduinoJson.h>
-#include <math.h>
+#include <cmath>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -211,7 +211,7 @@ Event Protocol::handleLine(const char *line) {
         if (!strcmp(method, "mining.set_difficulty")) {
             if (!params[0].is<double>()) return invalid("invalid difficulty");
             double d = readDifficulty(params[0]);
-            if (!isfinite(d) || d <= 0) return invalid("invalid difficulty");
+            if (!std::isfinite(d) || d <= 0) return invalid("invalid difficulty");
             difficulty_ = d;
             if (!hasJob_) job_.difficulty = d;
             return Event::Difficulty;

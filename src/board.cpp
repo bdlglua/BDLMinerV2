@@ -6,6 +6,7 @@
 #include "nerdnos.h"
 #endif
 #include <atomic>
+#include <cmath>
 #include "core/mining_safety.h"
 #include "log.h"
 
@@ -397,7 +398,7 @@ void sampleTemperature() {
         if (!M5.Imu.getTemp(&imu)) imu = NAN;
     }
 #endif
-    if (thermometer.source != mining::TemperatureSource::Imu && !isfinite(imu)) {
+    if (thermometer.source != mining::TemperatureSource::Imu && !std::isfinite(imu)) {
 #if CONFIG_IDF_TARGET_ESP32
         // The original ESP32 has no usable on-die temperature sensor. Some
         // chips return a plausible-looking but meaningless constant; treating

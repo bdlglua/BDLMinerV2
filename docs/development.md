@@ -69,8 +69,8 @@ pio run -e esp32-headless                       # build another board without fl
     original ESP32 (SHA-1, SHA-256, SHA-384/512 share the input registers), so TLS
     hashes in software and HTTPS requests run while the engine keeps mining (on
     S2/S3/C3 the hardware loop pauses for the handshake instead). Core 0's idle-task
-    watchdog is paused for each handshake: the key exchange runs for a second or two
-    without yielding on a fully loaded core 0.
+    watchdog is temporarily paused around TLS and Stratum V2 cryptographic handshakes:
+    these operations can run for a second or two without yielding on a fully loaded core 0.
 
 ## Making a release
 
@@ -197,7 +197,7 @@ callbacks with simulated flash/HTTP interfaces.
 
 ## Rust firmware (experimental)
 
-`firmware-rs/` holds a Rust rewrite of the firmware: the portable mining core,
+`firmware-rs/` holds the experimental Rust successor, BDLMiner V3: the portable mining core,
 the hardware-independent application (settings, pool sessions, statistics,
 dashboard API), a host build that mines on a PC, and an ESP-IDF build for
 ESP32 boards. `cargo test --manifest-path firmware-rs/Cargo.toml` runs its
