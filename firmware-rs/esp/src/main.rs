@@ -369,8 +369,12 @@ fn main() -> anyhow::Result<()> {
         portal::run(app.clone(), &mut wifi);
     }
     let ip = wifi::station_ip().unwrap_or_default();
-    *espsystem.ip.lock().unwrap() = ip.clone();
-    *espsystem.ssid.lock().unwrap() = wifi::saved_station().map(|w| w.0).unwrap_or_default();
+    if let Ok(mut lock) = espsystem.ip.lock() {
+        *lock = ip.clone();
+    }
+    if let Ok(mut lock) = espsystem.ssid.lock() {
+        *lock = wifi::saved_station().map(|w| w.0).unwrap_or_default();
+    }
     app.log(&format!("[wifi] connected, IP {ip}"));
     app.log(&format!("[mem] {}", system::memory()));
     let _sntp = EspSntp::new_default()?;

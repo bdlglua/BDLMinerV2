@@ -124,10 +124,18 @@ impl SystemInfo for EspSystem {
         unsafe { heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) as u32 }
     }
     fn ip(&self) -> String {
-        self.ip.lock().unwrap().clone()
+        if let Ok(lock) = self.ip.lock() {
+            lock.clone()
+        } else {
+            String::new()
+        }
     }
     fn ssid(&self) -> String {
-        self.ssid.lock().unwrap().clone()
+        if let Ok(lock) = self.ssid.lock() {
+            lock.clone()
+        } else {
+            String::new()
+        }
     }
     fn rssi(&self) -> i32 {
         let mut info: wifi_ap_record_t = unsafe { std::mem::zeroed() };
