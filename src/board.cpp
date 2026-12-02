@@ -398,11 +398,13 @@ void sampleTemperature() {
     }
 #endif
     if (thermometer.source != mining::TemperatureSource::Imu && !isfinite(imu)) {
-        chip = temperatureRead();
 #if CONFIG_IDF_TARGET_ESP32
-        // The original ESP32's sensor is undocumented and missing on most
-        // chips, which then always read a raw 128, i.e. 53.3 C.
-        if (fabsf(chip - (128 - 32) / 1.8f) < 0.01f) chip = NAN;
+        // The original ESP32 has no usable on-die temperature sensor. Some
+        // chips return a plausible-looking but meaningless constant; treating
+        // it as real can latch the thermal policy in "cooling down" forever.
+        chip = NAN;
+#else
+        chip = temperatureRead();
 #endif
     }
     lastTemperature = thermometer.sample(imu, chip);
