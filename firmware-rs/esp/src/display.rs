@@ -317,7 +317,7 @@ pub fn begin(app: &App) -> bool {
         app.log("[ui] display lock failed");
         return false;
     }
-    
+
     let display_lock = DISPLAY.lock();
     if let Ok(display_lock) = display_lock {
         if let Some(ref mut d) = display_lock.as_mut() {
