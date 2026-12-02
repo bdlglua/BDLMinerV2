@@ -3,7 +3,7 @@
 #include <HTTPClient.h>
 #include <WiFi.h>
 #include <ctype.h>
-#include <math.h>
+#include <cmath>
 #include <stdio.h>
 #include <string.h>
 
@@ -74,10 +74,10 @@ bool sameName(const char *a, const char *b) {
 
 size_t shareBody(char *out, size_t size, double hashrate, const char *model, const char *poolHost, unsigned selectedCoin) {
     if (!coin::valid(selectedCoin)) return 0;
-    double rounded = hashrate > 0 && isfinite(hashrate) ? hashrate : 0;
+    double rounded = hashrate > 0 && std::isfinite(hashrate) ? hashrate : 0;
     if (rounded > 0) {
-        double scale = pow(10, floor(log10(rounded)) - 2);
-        rounded = round(rounded / scale) * scale;
+        double scale = std::pow(10, std::floor(std::log10(rounded)) - 2);
+        rounded = std::round(rounded / scale) * scale;
     }
     // Model names are fixed strings of the firmware; anything outside letters,
     // digits, spaces and . - + ( ) is left out all the same.

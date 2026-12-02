@@ -233,7 +233,9 @@ void buildModel(const MinerStats &stats, uint32_t now) {
 
 void begin() {
     lcd = board::display(); if (!lcd) return;
-    lcd->setRotation(settings.rotation); backlight = settingsBrightness(); board::setBrightness(backlight);
+    lcd->setRotation(settings.rotation);
+    static_cast<lgfx::LGFX_Device *>(lcd)->wakeup();
+    backlight = settingsBrightness(); board::setBrightness(backlight);
     view.reset(new (std::nothrow) ui_view::View(lcd, true, accent(), settings.language)); screenSince = millis();
 }
 void showSplash() {
@@ -243,6 +245,8 @@ void showSplash() {
 }
 void showPortal(const String &apName, const char *password) {
     if (!view) return;
+    static_cast<lgfx::LGFX_Device *>(lcd)->wakeup();
+    board::setBrightness(backlight);
     String qr = "WIFI:T:WPA;S:" + apName + ";P:" + password + ";;";
     view->portal(tr("WiFi setup"), apName.c_str(), password, qr.c_str());
 }

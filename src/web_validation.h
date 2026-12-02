@@ -4,14 +4,14 @@
 
 #include <ArduinoJson.h>
 #include <ctype.h>
-#include <math.h>
+#include <cmath>
 #include <stdint.h>
 #include <string.h>
 
 namespace webvalidation {
 
 inline bool nonnegativeNumber(JsonVariantConst v) {
-    return v.is<double>() && isfinite(v.as<double>()) && v.as<double>() >= 0;
+    return v.is<double>() && std::isfinite(v.as<double>()) && v.as<double>() >= 0;
 }
 
 inline const char *backupError(JsonObjectConst backup, size_t maxTopShares) {
