@@ -169,6 +169,9 @@ pub struct Lcd {
     colstart: i32,
     rowstart: i32,
     rotation: u8,
+    /// Extra 180-degree panel offset used by the two-USB-port CYD ST7789.
+    /// LovyanGFX's CYD_OFFSET_ROTATION=4 applies this to every user rotation.
+    rotation_offset: u8,
     /// Big-endian pixels for the bus, in DMA-capable memory.
     swap: *mut u16,
     pub backlight: Option<Backlight>,
@@ -297,6 +300,7 @@ impl Lcd {
             colstart: 0,
             rowstart: 0,
             rotation: 0,
+            rotation_offset: if st7789 { 4 } else { 0 },
             swap,
             backlight: None,
         };
@@ -326,9 +330,11 @@ impl Lcd {
         Some(lcd)
     }
 
-    /// LovyanGFX Panel_LCD::setRotation: 0..3 (4..7 mirrored).
+    /// LovyanGFX Panel_LCD::setRotation: 0..3. A detected/forced ST7789
+    /// CYD has the same 180-degree offset as CYD_OFFSET_ROTATION=4 in C++;
+    /// preserve that hardware offset when the user changes screen rotation.
     pub fn set_rotation(&mut self, r: u8) {
-        let r = r & 7;
+        let r = (r & 3) | self.rotation_offset;
         self.rotation = r;
         let s = self.spec;
         let (mut ox, mut oy, mut pw, mut ph, mut mw, mut mh) =
