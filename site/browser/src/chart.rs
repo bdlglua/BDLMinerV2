@@ -68,8 +68,8 @@ pub fn render(id: &str, points: &[(f64, Option<f64>)], gap_ms: f64) -> bool {
         .and_then(|r| r.get_attribute("data-theme"))
         .as_deref()
         != Some("light");
-    let foreground = if dark { "#999999" } else { "#666666" };
-    let grid = if dark { "#303030" } else { "#dddddd" };
+    let foreground = if dark { "#87919d" } else { "#697482" };
+    let grid = if dark { "#29313a" } else { "#e0e4e8" };
     let peak = points
         .iter()
         .filter_map(|(_, v)| *v)

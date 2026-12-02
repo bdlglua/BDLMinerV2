@@ -477,6 +477,18 @@ void buildStats(JsonDocument &j, bool history, bool owner = true) {
     up["release_url"] = String("https://github.com/" GITHUB_REPO "/releases/") + (gu.version[0] ? String("tag/v") + gu.version : "latest");
     up["error"] = gu.error;
     up["notes"] = gu.installing ? String(gu.progress) + " %" : String(gu.error);
+    GithubUpdate migration = ghRustMigrationState();
+    JsonObject rust = j["rust_migration"].to<JsonObject>();
+    rust["supported"] = esp_ota_get_next_update_partition(nullptr) != nullptr;
+    rust["available"] = migration.available;
+    rust["checked"] = migration.checked;
+    rust["checking"] = migration.checking;
+    rust["check_request_id"] = migration.checkRequest;
+    rust["version"] = migration.version;
+    rust["installing"] = migration.installing;
+    rust["progress"] = migration.progress;
+    rust["request_id"] = migration.installRequest;
+    rust["error"] = migration.error;
 }
 
 // The other miners' dashboards read this from their own pages (another
@@ -1162,6 +1174,36 @@ void webStart() {
         if (!authorized()) return;
         if (ghUpdateInstall()) server.send(200, "text/plain", "Installing, the miner restarts by itself");
         else server.send(409, "text/plain", "No update to install");
+    });
+    server.on("/api/rust-check", HTTP_POST, []() {
+        static uint32_t lastRequest = 0;
+        static bool requested = false;
+        if (!fromOwnPage()) {
+            server.send(403, "text/plain", "Refused: open the miner's own page to do this");
+            return;
+        }
+        if (!esp_ota_get_next_update_partition(nullptr)) {
+            server.send(409, "text/plain", "This board has no OTA slot");
+            return;
+        }
+        if (requested && millis() - lastRequest < 30000) {
+            server.send(202, "text/plain", "Rust release check requested");
+            return;
+        }
+        if (ghRustMigrationCheck()) {
+            requested = true;
+            lastRequest = millis();
+            server.send(202, "text/plain", "Rust release check requested");
+            return;
+        }
+        GithubUpdate migration = ghRustMigrationState();
+        if (migration.installing || ota::busy()) server.send(409, "text/plain", "A firmware update is being installed");
+        else server.send(202, "text/plain", "Rust release check requested");
+    });
+    server.on("/api/rust-update", HTTP_POST, []() {
+        if (!authorized()) return;
+        if (ghRustMigrationInstall()) server.send(200, "text/plain", "Installing signed Rust firmware");
+        else server.send(409, "text/plain", "No signed Rust update to install");
     });
     // The crash report is a memory image, which can hold passwords: password only.
     server.on("/api/coredump", HTTP_GET, []() {

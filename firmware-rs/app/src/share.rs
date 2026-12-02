@@ -35,7 +35,7 @@ pub fn stats_board(env: &str) -> String {
     }
 }
 
-/// The JSON body: {"v":"2.6.1","board":"m5stickc-plus2","hashrate":1.02e6,
+/// The JSON body: {"v":"3.0.0-beta.1","board":"m5stickc-plus2","hashrate":1.02e6,
 /// "every":300,"coin":"BTC"} with the hashrate rounded to 3 significant digits
 /// and the pool reduced to its public group when given.
 pub fn body(hashrate: f64, board: &str, coin: Coin, pool_host: Option<&str>) -> String {
@@ -83,7 +83,7 @@ impl Share {
         let host = (s.share_pool && app.miner.stats().pool_connected)
             .then(|| app.pool_config.endpoint(app.pool.on_backup()).host.clone());
         let body = body(rate, &stats_board(app.board.env), s.coin(), host.as_deref());
-        // Transport compatibility marker; the displayed/Stratum identity is BDLMinerV2.
+        // Transport compatibility marker; the pool-facing identity remains BDLMinerV2.
         let headers = [("User-Agent", crate::platform::transport_agent()), ("Content-Type", "application/json")];
         match http.post(STATS_URL, &headers, body.as_bytes()) {
             Ok(code) if (200..300).contains(&code) => app.log(&format!("[share] hashrate shared ({rate:.3e} H/s)")),

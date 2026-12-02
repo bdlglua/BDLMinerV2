@@ -910,7 +910,7 @@ impl View {
     }
 
     pub fn message(&mut self, panel: &mut dyn Panel, title: &str, line1: &str, line2: &str) {
-        let splash = title == "BDLMiner V2";
+        let splash = title == "BDLMiner V3";
         let (accent, language) = (self.accent, self.language);
         self.frame(panel, if splash { -4 } else { -1 }, accent, language);
         self.header(panel, title, "", MUTED);

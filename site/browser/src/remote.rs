@@ -514,10 +514,10 @@ fn draw(s: &mut State) {
         .and_then(|r| r.get_attribute("data-theme"))
         .as_deref()
         == Some("dark");
-    let foreground = if dark { "#999999" } else { "#666666" };
+    let foreground = if dark { "#87919d" } else { "#697482" };
     ctx.set_font("11px system-ui");
     ctx.set_fill_style_str(foreground);
-    ctx.set_stroke_style_str(if dark { "#303030" } else { "#dddddd" });
+    ctx.set_stroke_style_str(if dark { "#29313a" } else { "#e0e4e8" });
     ctx.set_line_width(1.0);
     for i in 0..5 {
         let value = min + (max - min) * f64::from(i) / 4.0;

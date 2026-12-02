@@ -77,6 +77,12 @@ fn pages_assets_and_unknown_routes() {
     assert_eq!(page.status, 200);
     let html = String::from_utf8(page.body.into_owned()).unwrap();
     assert!(html.starts_with("<!doctype html><html lang=\"en\">") && html.contains("/assets/dashboard.js?v="));
+    assert!(html.contains("BDLMiner V3"));
+    assert!(!html.contains("BDLMiner V2"));
+    let manifest = handle(&app, &request(Method::Get, "/manifest.webmanifest", b""));
+    let manifest = String::from_utf8(manifest.body.into_owned()).unwrap();
+    assert!(manifest.contains("\"name\": \"BDLMiner V3\""));
+    assert!(!manifest.contains("BDLMiner V2"));
     for path in [
         "/assets/style.css",
         "/assets/common.js",
@@ -97,9 +103,18 @@ fn stats_hide_the_owner_from_other_sites() {
     let app = app_with(|_| {});
     let own = handle(&app, &request(Method::Get, "/api/stats", b""));
     let s = json_of(&own);
-    for key in
-        ["hashrate", "shares", "pool", "pool_diagnostics", "lifetime", "history", "market", "github_update", "engines"]
-    {
+    for key in [
+        "hashrate",
+        "shares",
+        "pool",
+        "pool_diagnostics",
+        "lifetime",
+        "history",
+        "market",
+        "github_update",
+        "rust_migration",
+        "engines",
+    ] {
         assert!(s.get(key).is_some(), "{key}");
     }
     assert_eq!(s["api_version"], 2);
@@ -140,7 +155,7 @@ fn settings_need_the_own_page_and_the_password() {
     let s = json_of(&r);
     assert_eq!(s["schema"].as_array().unwrap().len(), settings::table(&app.board).count() - 1); // no "uaauto"
     assert_eq!(s["values"]["addr"], ADDRESS);
-    assert_eq!(s["portal"]["name"], "BDLMinerV2-1A2B");
+    assert_eq!(s["portal"]["name"], "BDLMinerV3-1A2B");
     assert_eq!(s["portal"]["password"].as_str().unwrap().len(), 10);
 
     let locked = app_with(|s| s.web_password = "s3cret".into());

@@ -326,7 +326,7 @@ fn percent_to_level(percent: u8) -> u8 {
 pub fn message(title: &str, line1: &str, line2: &str) {
     #[cfg(feature = "gamma601")]
     {
-        if title == "BDLMiner V2" {
+        if title == "BDLMiner V3" {
             let version = format!("BDLMiner {FW_VERSION}");
             gamma_lines([&version, "Bitaxe Gamma 601", "Native BM1370 driver", "EXPERIMENTAL"], false);
         } else {

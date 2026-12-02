@@ -1,4 +1,4 @@
-//! The setup portal: an access point "BDLMinerV2-XXXX" with a small form at
+//! The setup portal: an access point "BDLMinerV3-XXXX" with a small form at
 //! http://192.168.4.1 for the WiFi network, the pool and the payout address.
 //! Saved, the miner joins the network and restarts. Restarts 3 minutes after
 //! the last sign of use without a configuration, as WiFiManager does in the
@@ -95,7 +95,7 @@ fn form(app: &App, message: &str, networks: &[captive::Network]) -> String {
     };
     format!(
         "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>\
-<title>BDLMiner V2 setup</title><style>body{{font-family:system-ui;background:#0a0d12;color:#e8e8e8;max-width:28rem;margin:auto;padding:1rem}}\
+<title>BDLMiner V3 setup</title><style>body{{font-family:system-ui;background:#0a0d12;color:#e8e8e8;max-width:28rem;margin:auto;padding:1rem}}\
 label{{display:block;margin:.6rem 0}}input{{display:block;width:100%;padding:.5rem;margin-top:.2rem;box-sizing:border-box}}\
 button{{padding:.7rem 1.2rem;background:#f7931a;border:0;font-weight:700}}p.m{{color:#f7931a}}a{{color:#f7931a}}\
 button.w{{display:flex;justify-content:space-between;width:100%;margin:.3rem 0;padding:.6rem;background:#1b2230;color:#e8e8e8;font-weight:400;text-align:left}}\
@@ -109,7 +109,7 @@ f.proto.options[1].disabled=!btc;if(!btc)f.proto.value='0';\
 if(!btc&&['public-pool.io','nerdminers.org','nerdminer.io','ckpool.org','ocean.xyz','braiins.com'].some(function(d){{return h===d||h.endsWith('.'+d)}}))\
 {{f.pool.value='';f.pool.placeholder='A pool for this coin';f.pool.focus()}}}}\
 window.addEventListener('load',function(){{if(document.forms[0].coin.value!=='0')document.forms[0].proto.options[1].disabled=true}});</script></head><body>\
-<h1>BDLMiner V2</h1><p class='m'>{}</p>{}<form method='post' action='/save'>{}{}\
+<h1>BDLMiner V3</h1><p class='m'>{}</p>{}<form method='post' action='/save'>{}{}\
 <label>Cryptocurrency (SHA-256d)<select name='coin' onchange='coinChanged()'>{}</select></label>\
 <p class='h'>Other coins than Bitcoin need a pool for that coin (public-pool.io, ckpool, Ocean... mine Bitcoin only), \
 its payout address and Stratum V1.</p>\
@@ -197,9 +197,9 @@ fn attempt(app: &App, request: Request, saved: Option<&(String, String)>) -> Att
 fn status_page(ssid: &str) -> String {
     format!(
         "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>\
-<meta http-equiv='refresh' content='3;url=/status'><title>BDLMiner V2 setup</title>\
+<meta http-equiv='refresh' content='3;url=/status'><title>BDLMiner V3 setup</title>\
 <style>body{{font-family:system-ui;background:#0a0d12;color:#e8e8e8;max-width:28rem;margin:auto;padding:1rem}}</style></head><body>\
-<h1>BDLMiner V2</h1><p>Connecting to \"{}\"... This page updates by itself. If your phone left the miner's \
+<h1>BDLMiner V3</h1><p>Connecting to \"{}\"... This page updates by itself. If your phone left the miner's \
 network, join it again.</p></body></html>",
         escape(ssid)
     )
@@ -330,6 +330,8 @@ pub fn run(app: Arc<App>, wifi: &mut BlockingWifi<EspWifi<'static>>) -> ! {
         Ok(server)
     });
     let _server = server.map_err(|e| app.log(&format!("[wifi] portal server failed: {e}")));
+    #[cfg(feature = "display")]
+    crate::display::portal(&app, &name, &password);
     loop {
         std::thread::sleep(Duration::from_millis(100));
         let now = millis();

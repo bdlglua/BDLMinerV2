@@ -54,7 +54,7 @@ pub struct App {
 
 /// Name of the access point the setup portal opens.
 pub fn portal_ap_name(mac: u64) -> String {
-    format!("BDLMinerV2-{:04X}", (mac >> 32) & 0xffff)
+    format!("BDLMinerV3-{:04X}", (mac >> 32) & 0xffff)
 }
 
 pub fn device_host_name(mac: u64) -> String {
@@ -231,7 +231,7 @@ impl App {
     /// Logs the configuration at boot, as the C++ firmware does.
     pub fn log_configuration(&self) {
         let s = self.settings();
-        self.log(&format!("BDLMiner V2 {FW_VERSION} on {} (Rust)", self.board.name));
+        self.log(&format!("BDLMiner V3 {FW_VERSION} on {} (Rust)", self.board.name));
         self.log(&format!("[cfg] pool {}:{} user {}", s.pool_host, s.pool_port, s.btc_address));
         if !s.backup_host.is_empty() {
             self.log(&format!("[cfg] backup pool {}:{}", s.backup_host, s.backup_port));

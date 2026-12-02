@@ -1,9 +1,6 @@
-// Firmware updates from the GitHub releases of GITHUB_REPO. The latest
-// release is checked 30 seconds after boot and then every hour (5
-// minutes after a failed check), or on request from the dashboard; its
-// <FW_ENV>-firmware.bin is installed (by itself with settings.githubUpdate
-// == 2, or from the dashboard) only when <FW_ENV>-firmware.bin.sig is a valid
-// signature of it by the release key (update_key.h).
+// Firmware updates from the GitHub releases of GITHUB_REPO. The latest C++
+// release follows the configured channel. Rust releases are a separate,
+// explicitly requested dashboard migration and are never installed automatically.
 #pragma once
 
 #include <stdint.h>
@@ -15,6 +12,7 @@ struct GithubUpdate {
     bool available = false;  // newer than this firmware, with its files for this board
     bool installing = false;
     uint8_t progress = 0;    // percent, while installing
+    uint32_t checkRequest = 0;
     uint32_t installRequest = 0;  // acknowledges an accepted dashboard command
     uint32_t retrySeconds = 0;
     char version[24] = "";   // of the latest release
@@ -31,6 +29,12 @@ bool ghUpdateCheck();  // queue an immediate check; false when disabled or busy
 // Asks for the available update to be installed (within seconds, by the
 // next ghUpdatePoll()); false when there is none.
 bool ghUpdateInstall();
+
+// Explicit, opt-in transition from the C++ firmware to a signed Rust release.
+// The Rust image must carry both the C++ board marker and its Rust marker.
+GithubUpdate ghRustMigrationState();
+bool ghRustMigrationCheck();
+bool ghRustMigrationInstall();
 
 // A version that must not be installed automatically again (rolled back after
 // a failed trial, see trial.h); `why` is shown while it is the latest release.

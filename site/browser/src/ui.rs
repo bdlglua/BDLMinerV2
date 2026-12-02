@@ -291,7 +291,7 @@ fn update_theme() {
         == Some("dark");
     attr("theme", "aria-pressed", if dark { "true" } else { "false" });
     if let Some(meta) = query("meta[name=theme-color]") {
-        let _ = meta.set_attribute("content", if dark { "#141415" } else { "#fafafa" });
+        let _ = meta.set_attribute("content", if dark { "#0b0d12" } else { "#f6f7f8" });
     }
 }
 fn show_screen() {

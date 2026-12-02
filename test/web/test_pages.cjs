@@ -474,6 +474,38 @@ check('disabled updates and pending checks are shown on the dashboard',()=>run({
   assert.equal(await f.page.locator('.gh-check').isDisabled(),true);
 }));
 
+check('Rust migration is manual, signed-release discovery works with updates disabled',()=>run({stats:{
+ github_update:{mode:0,available:false,checked:true},
+ rust_migration:{supported:true,available:false,checked:false,checking:false,check_request_id:0,version:'',error:''}
+}},async f=>{
+ await f.page.goto(f.url);await f.page.waitForSelector('.rust-check:enabled');
+ assert.match(await f.page.locator('#updates').textContent(),/Migration Rust|Rust migration/);
+ await f.page.click('.rust-check');await f.page.waitForFunction(()=>document.querySelector('.rust-check').disabled);
+ assert.equal(f.state.posts.at(-1).url,'/api/rust-check');
+ f.state.stats.rust_migration={supported:true,available:true,checked:true,checking:false,check_request_id:1,version:'2.7.0-beta.1',request_id:0};
+ await f.page.waitForSelector('.rust-install:enabled');
+}));
+
+check('installing Rust asks for confirmation and sends only the manual migration command',()=>run({stats:{
+ github_update:{mode:0,available:false,checked:true},
+ rust_migration:{supported:true,available:true,checked:true,version:'2.7.0-beta.1',request_id:0}
+}},async f=>{
+ let prompt='';
+ f.page.on('dialog',async dialog=>{prompt=dialog.message();await dialog.accept()});
+ await f.page.goto(f.url);await f.page.waitForSelector('.rust-install:enabled');await f.page.click('.rust-install');
+ await f.page.waitForFunction(()=>document.querySelector('.rust-install').disabled);
+ assert.match(prompt,/signed Rust firmware/);assert.match(prompt,/roll back/);
+ assert.equal(f.state.posts.at(-1).url,'/api/rust-update');
+}));
+
+check('checking the C++ release keeps the separate Rust migration card visible',()=>run({stats:{
+ github_update:{mode:1,available:false,checked:false},
+ rust_migration:{supported:true,available:false,checked:false,checking:false,check_request_id:0,version:'',error:''}
+}},async f=>{
+ await f.page.goto(f.url);await f.page.waitForSelector('.gh-check:enabled');await f.page.click('.gh-check');
+ assert.equal(await f.page.locator('.rust-check').count(),1);
+}));
+
 check('invalid backup files produce a translated message and can be retried',()=>run({language:'fr'},async f=>{
   await loaded(f);await f.page.setInputFiles('#imp',{name:'bad.json',mimeType:'application/json',buffer:Buffer.from('[]')});
   await f.page.waitForFunction(()=>document.querySelector('#msg').textContent.includes('sauvegarde'));

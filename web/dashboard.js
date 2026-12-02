@@ -27,13 +27,18 @@ function syncTiles(id,nodes){
 }
 
 let installPending=false,installRequestId=0,updateError='',updateNotice='',checkPending=false,updateBusy=false,latestUpdate=null;
+let rustCheckPending=false,rustCheckObserved=false,rustCheckRequestId=0,rustInstallPending=false,rustInstallRequestId=0,rustMigrationError='',latestRustMigration=null;
 let updateSignature='';
-function renderUpdate(u){
+function renderUpdate(u,migration=latestRustMigration){
  latestUpdate=u;
+ latestRustMigration=migration;
  if(installPending&&!updateBusy&&(u?.request_id||0)!==installRequestId)installPending=false;
- const signature=JSON.stringify([u,installPending,updateError,updateNotice,checkPending,statsOnline]);if(signature===updateSignature)return;
- updateSignature=signature;const focused=document.activeElement?.classList.contains('gh-check')?'gh-check':document.activeElement?.classList.contains('gh-install')?'gh-install':null;
- const card=upd(u);document.getElementById('updates').replaceChildren(...(card?[card]:[]));
+ if(rustCheckPending&&migration?.checking)rustCheckObserved=true;
+ if(rustCheckPending&&((rustCheckObserved&&!migration?.checking)||migration?.error||(migration?.check_request_id||0)!==rustCheckRequestId))rustCheckPending=rustCheckObserved=false;
+ if(rustInstallPending&&!updateBusy&&(migration?.request_id||0)!==rustInstallRequestId)rustInstallPending=false;
+ const signature=JSON.stringify([u,migration,installPending,rustCheckPending,rustInstallPending,rustMigrationError,updateError,updateNotice,checkPending,statsOnline]);if(signature===updateSignature)return;
+ updateSignature=signature;const focused=['gh-check','gh-install','rust-check','rust-install'].find(name=>document.activeElement?.classList.contains(name));
+ const cards=[upd(u),rustMigrationCard(migration)].filter(Boolean);document.getElementById('updates').replaceChildren(...cards);
  if(focused)document.querySelector('#updates .'+focused+':enabled')?.focus({preventScroll:true});
 }
 function upd(u){
@@ -64,6 +69,37 @@ function upd(u){
   finally{checkPending=false;updateBusy=false;renderUpdate(latestUpdate)}
  };
  e.appendChild(c);return e;
+}
+function rustMigrationCard(m){
+ if(!m?.supported)return null;
+ const status=m.installing?t('Installing…')+' '+m.progress+' %':m.checking?'Checking…':m.available?'Signed Rust firmware is available.':m.checked?'No newer signed Rust firmware is available.':'Check for a signed Rust release when you are ready.';
+ const e=tile(t('Rust migration'),m.version||'-',[t('Experimental firmware. Migration is manual; a failed trial rolls back to the previous firmware.'),rustMigrationError||m.error||t(status)].filter(Boolean).join('\n'),true);
+ const check=document.createElement('button');check.className='rust-check secondary';check.type='button';
+ check.disabled=!statsOnline||updateBusy||rustCheckPending||rustInstallPending||m.checking||m.installing||latestUpdate?.installing;
+ check.textContent=t(rustCheckPending||m.checking?'Checking…':'Check Rust release');
+ check.onclick=async()=>{
+  if(updateBusy||!statsOnline||m.checking||m.installing||latestUpdate?.installing)return;
+  rustCheckRequestId=m.check_request_id||0;rustCheckPending=true;rustCheckObserved=false;rustMigrationError='';updateBusy=true;renderUpdate(latestUpdate,latestRustMigration);
+  try{await request('/api/rust-check',{method:'POST'},'text')}
+  catch(err){rustCheckPending=false;rustCheckObserved=false;rustMigrationError=errorText(err)}
+  finally{updateBusy=false;renderUpdate(latestUpdate,latestRustMigration)}
+ };
+ e.appendChild(check);
+ if(m.available){
+  const install=document.createElement('button');install.className='rust-install';install.type='button';
+  install.disabled=!statsOnline||updateBusy||rustCheckPending||rustInstallPending||m.checking||m.installing||latestUpdate?.installing;
+  install.textContent=t(rustInstallPending||m.installing?'Installing…':'Install Rust release')+' '+m.version;
+  install.onclick=async()=>{
+   if(updateBusy||!statsOnline||m.checking||m.installing||latestUpdate?.installing)return;
+   if(!confirm(t('Install the signed Rust firmware? The miner will restart. If its trial fails, it will roll back to the previous firmware.')))return;
+   rustInstallRequestId=m.request_id||0;rustInstallPending=true;updateBusy=true;rustMigrationError='';renderUpdate(latestUpdate,latestRustMigration);
+   try{await request('/api/rust-update',{method:'POST'},'text')}
+   catch(err){rustInstallPending=false;rustMigrationError=errorText(err)}
+   finally{updateBusy=false;renderUpdate(latestUpdate,latestRustMigration)}
+  };
+  e.appendChild(install);
+ }
+ return e;
 }
 // The panic handler's core dump: summary, download (password) and erase.
 // The last shares sent and the pool's answers, newest first.
@@ -210,7 +246,7 @@ function show(j){
    tile(t('Total hashes'),si(j.total_hashes),t('uptime')+' '+dur(j.uptime_s)),
    tile(t('Block height'),j.network.height||'-',t('net diff')+' '+diff(j.network.difficulty)),
    tile(t('Lifetime'),si(j.lifetime.hashes)+' '+t('hashes'),j.lifetime.shares+' '+t('shares')+' · '+t('running')+' '+dur(j.lifetime.seconds))];
-  renderUpdate(j.github_update);
+  renderUpdate(j.github_update,j.rust_migration);
   const bv=pv.updated_s<0?browserPoolView(j):null;
   if(bv)T.push(tile(t('Seen by the pool'),si(bv.hashrate,'H/s'),t('best')+' '+diff(bv.best)+' · '+bv.workers+' '+t('worker(s)')+' · '+Math.round((Date.now()-bv.at)/60000)+' '+t('min ago')+'\n'+t('via')+' '+bv.source+' ('+t('read by this browser')+')'+workerNote(j,bv)));
   else if(pv.updated_s>=0)T.push(tile(t('Seen by the pool'),si(pv.hashrate,'H/s'),t('best')+' '+diff(pv.best)+' · '+pv.workers+' '+t('worker(s)')+' · '+Math.round(pv.updated_s/60)+' '+t('min ago')+(pv.source?'\n'+t('via')+' '+pv.source:'')+(pv.error?'\n⚠ '+apiError(pv.error):'')+workerNote(j,pv)));

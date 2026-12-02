@@ -1,8 +1,9 @@
-# BDLMiner V2 in Rust
+# BDLMiner V3 (beta)
 
-A rewrite of the BDLMiner V2 firmware (`src/`, C++/Arduino) in Rust. The C++
-firmware remains the released one until this build has been validated on
-hardware: see [Status](#status).
+BDLMiner V3 is the Rust successor to the released BDLMiner V2 firmware
+(`src/`, C++/Arduino). This beta is experimental; V2 remains maintained and
+the released firmware until V3 has passed its hardware validation. See
+[Status](#status).
 
 | Crate | What it holds | Runs on |
 |---|---|---|
@@ -44,7 +45,7 @@ same self-tests as the C++ firmware choose what runs:
   (`stats`/`hist`) instead of the `spiffs` partition, so it starts empty after
   the switch.
 - WiFi: the network saved by the C++ portal (in the WiFi driver's NVS) is used.
-  Without one, the setup portal (`BDLMinerV2-XXXX`, http://192.168.4.1) works
+  Without one, the setup portal (`BDLMinerV3-XXXX`, http://192.168.4.1) works
   as WiFiManager's did: it opens by itself on a phone that joins it (every DNS
   name and page lead to it) and lists the networks in range.
 - Dashboard: the same pages and scripts from `web/`, the same JSON API
@@ -170,5 +171,18 @@ renderer, does not fit two slots, so they update over USB only.
 
 GitHub updates only install `<env>-firmware.bin` from `rust-v*` releases
 (`<env>` ends in `-rust`), signed by the release key and naming this board
-and that version in the image: the C++ and Rust firmwares never install each
-other by themselves.
+and that version in the image. From the C++ firmware, the dashboard also
+offers a separate, manual **Rust migration** check. It requires an OTA slot,
+a newer Rust release with a signed image for that C++ board, and an image that
+fits the existing slot. The migration image carries both board markers; the
+existing C++ release key verifies it before flashing. The normal C++ update
+channel and USB installer are unchanged, and Rust is never installed
+automatically by the C++ updater.
+
+The existing OTA trial keeps the previous slot available during migration.
+Both firmwares use the same `trial` NVS namespace, so a failed Rust boot or
+trial returns to the previous C++ image. No partition table or signing key is
+changed. A Rust release used for migration must have a version newer than the
+installed C++ firmware; the dashboard hides Rust releases that are not newer,
+unsigned, missing this board, or too large for its OTA slot. Hardware testing
+is still required before treating V3 as a published replacement for V2.

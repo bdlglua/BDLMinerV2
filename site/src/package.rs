@@ -423,7 +423,7 @@ pub fn installer(
         fs::write(output.join(&file), image)?;
         json_file(
             &output.join(format!("manifest-{env}.json")),
-            &json!({"name":if channel == "rust" { format!("BDLMiner V2 Rust beta - {name}") } else { format!("BDLMiner V2 - {name}") },"version":version,"new_install_prompt_erase":true,"builds":[{"chipFamily":family,"parts":[{"path":file,"offset":0,"sha256":digest}]}]}),
+            &json!({"name":if channel == "rust" { format!("BDLMiner V3 beta - {name}") } else { format!("BDLMiner V2 - {name}") },"version":version,"new_install_prompt_erase":true,"builds":[{"chipFamily":family,"parts":[{"path":file,"offset":0,"sha256":digest}]}]}),
         )?;
         boards.push(json!({"env":env,"name":name}));
     }
@@ -981,7 +981,7 @@ mod tests {
         let out = temp.path().join("site");
         let gamma = read_json(&out.join("rust/manifest-bitaxe-gamma-601.json")).unwrap();
         assert_eq!(gamma["version"], "2.6.1-beta.1");
-        assert!(gamma["name"].as_str().unwrap().contains("Rust beta"));
+        assert!(gamma["name"].as_str().unwrap().contains("BDLMiner V3 beta"));
         assert!(out.join("rust/esp32-headless-factory.bin").exists());
         let flash = fs::read_to_string(out.join("rust/flash.html")).unwrap();
         assert!(flash.contains("releases/tag/rust-v2.6.1-beta.1"));

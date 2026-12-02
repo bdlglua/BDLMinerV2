@@ -84,8 +84,51 @@ fn build_date() {
     println!("cargo:rustc-env=BDL_BUILD_DATE={} {day:>2} {year}", MONTHS[(month - 1) as usize]);
 }
 
+fn compat_env() -> String {
+    println!("cargo:rerun-if-env-changed=BDL_COMPAT_ENV");
+    if let Ok(value) = env::var("BDL_COMPAT_ENV") {
+        if value.is_empty() || !value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+            panic!("BDL_COMPAT_ENV must be a lowercase board environment name");
+        }
+        return value;
+    }
+    let feature = |name: &str| env::var_os(format!("CARGO_FEATURE_{name}")).is_some();
+    if feature("GAMMA601") {
+        "bitaxe-gamma-601".into()
+    } else if feature("NERDNOS") {
+        "nerdnos".into()
+    } else if feature("M5STICKC_PLUS2") {
+        "m5stickc-plus2".into()
+    } else if feature("M5STACK") {
+        if env::var("TARGET").is_ok_and(|target| target.contains("esp32s3")) {
+            "m5stack-s3".into()
+        } else {
+            "m5stack-esp32".into()
+        }
+    } else if feature("LILYGO_T_DISPLAY_S3") {
+        "lilygo-t-display-s3".into()
+    } else if feature("LILYGO_T_DISPLAY") {
+        "lilygo-t-display".into()
+    } else if feature("CYD") {
+        "esp32-2432s028r".into()
+    } else {
+        let target = env::var("TARGET").unwrap_or_default();
+        let mcu = env::var("MCU").unwrap_or_default();
+        if target.contains("esp32s3") || mcu == "esp32s3" {
+            "esp32s3-headless".into()
+        } else if target.contains("esp32s2") || mcu == "esp32s2" {
+            "esp32s2-headless".into()
+        } else if target.contains("esp32c3") || mcu == "esp32c3" {
+            "esp32c3-headless".into()
+        } else {
+            "esp32-headless".into()
+        }
+    }
+}
+
 fn main() {
     build_date();
+    println!("cargo:rustc-env=BDL_COMPAT_ENV={}", compat_env());
     // The chip cfgs esp-idf-sys passes on (esp32, esp32s3...).
     println!("cargo::rustc-check-cfg=cfg(esp32, esp32s2, esp32s3, esp32c3)");
     kernels();
