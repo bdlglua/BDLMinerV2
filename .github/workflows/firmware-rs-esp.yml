@@ -31,12 +31,14 @@ jobs:
           - target: xtensa-esp32-espidf
             mcu: esp32
             board: esp32
+            compat_env: esp32-headless
             features: ""
             partitions: rust_4MB_ota.csv
             flash: 4mb
           - target: xtensa-esp32-espidf
             mcu: esp32
             board: m5stickc-plus2
+            compat_env: m5stickc-plus2
             features: m5stickc-plus2
             # 8 MB of flash: the C++ firmware's layout (NVS at the same place).
             partitions: default_8MB.csv
@@ -46,6 +48,7 @@ jobs:
           - target: xtensa-esp32s3-espidf
             mcu: esp32s3
             board: esp32s3
+            compat_env: esp32s3-headless
             features: ""
             partitions: rust_4MB_ota.csv
             flash: 4mb
@@ -54,30 +57,35 @@ jobs:
           - target: xtensa-esp32-espidf
             mcu: esp32
             board: m5stack-esp32
+            compat_env: m5stack-esp32
             features: m5stack
             partitions: rust_4MB.csv
             flash: 4mb
           - target: xtensa-esp32s3-espidf
             mcu: esp32s3
             board: m5stack-s3
+            compat_env: m5stack-s3
             features: m5stack
             partitions: default_8MB.csv
             flash: 8mb
           - target: xtensa-esp32-espidf
             mcu: esp32
             board: lilygo-t-display
+            compat_env: lilygo-t-display
             features: lilygo-t-display
             partitions: rust_4MB.csv
             flash: 4mb
           - target: xtensa-esp32s3-espidf
             mcu: esp32s3
             board: lilygo-t-display-s3
+            compat_env: lilygo-t-display-s3
             features: lilygo-t-display-s3
             partitions: default_16MB.csv
             flash: 16mb
           - target: xtensa-esp32-espidf
             mcu: esp32
             board: esp32-2432s028r
+            compat_env: esp32-2432s028r
             features: cyd
             partitions: rust_4MB.csv
             flash: 4mb
@@ -95,24 +103,28 @@ jobs:
           - target: xtensa-esp32s3-espidf
             mcu: esp32s3
             board: bitaxe-gamma-601
+            compat_env: bitaxe-gamma-601
             features: gamma601
             partitions: default_16MB.csv
             flash: 16mb
           - target: xtensa-esp32s3-espidf
             mcu: esp32s3
             board: nerdnos
+            compat_env: nerdnos
             features: nerdnos
             partitions: default_16MB.csv
             flash: 16mb
           - target: xtensa-esp32s2-espidf
             mcu: esp32s2
             board: esp32s2
+            compat_env: esp32s2-headless
             features: ""
             partitions: rust_4MB_ota.csv
             flash: 4mb
           - target: riscv32imc-esp-espidf
             mcu: esp32c3
             board: esp32c3
+            compat_env: esp32c3-headless
             features: ""
             partitions: rust_4MB_ota.csv
             flash: 4mb
@@ -155,10 +167,22 @@ jobs:
           fi
           which "$gcc"
           "$gcc" --version | head -1
+      - name: Validate release version
+        if: startsWith(github.ref, 'refs/tags/rust-v')
+        run: |
+          python3 - <<'PY'
+          import os, tomllib
+          with open("firmware-rs/Cargo.toml", "rb") as file:
+              version = tomllib.load(file)["workspace"]["package"]["version"]
+          tag_version = os.environ["GITHUB_REF_NAME"].removeprefix("rust-v")
+          if tag_version != version:
+              raise SystemExit(f"release tag rust-v{tag_version} does not match firmware version {version}")
+          PY
       - name: Build
         working-directory: firmware-rs/esp
         env:
           MCU: ${{ matrix.mcu }}
+          BDL_COMPAT_ENV: ${{ matrix.compat_env }}
           ESP_IDF_SDKCONFIG_DEFAULTS: ${{ matrix.sdkconfig || 'sdkconfig.defaults' }}
         run: cargo build --release --target ${{ matrix.target }} --features "${{ matrix.features }}"
       # The linker map, to see where a failed link went wrong.
@@ -211,16 +235,28 @@ jobs:
             target/${{ matrix.target }}/release/bdlminer-esp \
             target/${{ matrix.target }}/release/${{ matrix.board }}-rust-firmware.bin
           echo "update image: $(stat -c %s target/${{ matrix.target }}/release/${{ matrix.board }}-rust-firmware.bin) bytes"
-          # The updater requires the board and version markers in the image.
-          grep -q --binary-files=text "${{ matrix.board }}-rust" target/${{ matrix.target }}/release/${{ matrix.board }}-rust-firmware.bin
-          grep -q --binary-files=text "BDLMinerV1/" target/${{ matrix.target }}/release/${{ matrix.board }}-rust-firmware.bin
+          image=target/${{ matrix.target }}/release/${{ matrix.board }}-rust-firmware.bin
+          # Keep both the Rust updater marker and the C++ board marker so the
+          # signed image can be offered as a manual migration from C++.
+          python3 - "$image" "${{ matrix.board }}-rust" "${{ matrix.compat_env }}" <<'PY'
+          import pathlib, sys, tomllib
+          image = pathlib.Path(sys.argv[1]).read_bytes()
+          version = tomllib.loads(pathlib.Path("../Cargo.toml").read_text())["workspace"]["package"]["version"]
+          for marker in (sys.argv[2].encode() + b"\0", sys.argv[3].encode() + b"\0",
+                         f"BDLMinerV1/{version}".encode() + b"\0"):
+              if marker not in image:
+                  raise SystemExit(f"missing update marker: {marker!r}")
+          PY
+          if [ "${{ matrix.compat_env }}" != "${{ matrix.board }}" ]; then
+            cp "$image" "target/${{ matrix.target }}/release/${{ matrix.compat_env }}-rust-firmware.bin"
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: bdlminer-esp-${{ matrix.board }}
           path: |
             firmware-rs/esp/target/${{ matrix.target }}/release/bdlminer-esp
             firmware-rs/esp/target/${{ matrix.target }}/release/bdlminer-esp-${{ matrix.board }}.bin
-            firmware-rs/esp/target/${{ matrix.target }}/release/${{ matrix.board }}-rust-firmware.bin
+            firmware-rs/esp/target/${{ matrix.target }}/release/*-rust-firmware.bin
           if-no-files-found: error
           retention-days: 7
   release:
@@ -254,7 +290,9 @@ jobs:
           for dir in artifacts/bdlminer-esp-*; do
             board="${dir#artifacts/bdlminer-esp-}"
             cp "$dir/bdlminer-esp-$board.bin" "dist/BDLMiner-rust-$version-$board.bin"
-            cp "$dir/$board-rust-firmware.bin" "dist/$board-rust-firmware.bin"
+            for image in "$dir"/*-rust-firmware.bin; do
+              [ -f "$image" ] && cp "$image" "dist/$(basename "$image")"
+            done
             # The anonymous daily usage count downloads this file.
             printf 'ok' > "dist/ping-$board-rust.txt"
           done
@@ -290,7 +328,7 @@ jobs:
           if [ -f "$notes" ]; then echo "NOTES=$notes" >> "$GITHUB_ENV"; fi
       - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
-          name: BDLMinerV2-rust-v${{ env.VERSION }}
+          name: BDLMinerV3-rust-v${{ env.VERSION }}
           tag_name: rust-v${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           prerelease: true

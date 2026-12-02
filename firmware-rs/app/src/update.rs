@@ -6,9 +6,9 @@
 //! dashboard) only when `<env>-firmware.bin.sig` is a valid signature of it
 //! by the release key, and the image names this board and that version.
 //!
-//! The C++ firmware's update channels (update.json, the beta manifest) never
-//! list Rust images, and its releases carry no `-rust-firmware.bin`: the two
-//! firmwares never install each other by themselves.
+//! The Rust updater only consumes `rust-v*` releases and never installs C++
+//! images. The C++ firmware has a separate, manual migration flow for signed
+//! Rust images; its normal update channels remain unchanged.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;

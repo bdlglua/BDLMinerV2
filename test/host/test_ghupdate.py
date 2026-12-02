@@ -25,7 +25,7 @@ using std::min;
 #include "ghupdate.h"
 #include "core/release_version.h"
 #include "ota.h"
-#define FW_VERSION "1.0.10"
+#define FW_VERSION "2.6.5"
 #define FW_ENV "test"
 #define GITHUB_REPO "bdlglua/BDLMinerV2"
 #define portENTER_CRITICAL(x) ((void)0)
@@ -53,6 +53,9 @@ uint32_t millis() { return nowMs; }
 struct { bool connected=true; bool isConnected() const { return connected; } } WiFi;
 struct { uint32_t heap=100000; uint32_t getFreeHeap() const { return heap; } } ESP;
 struct { int githubUpdate=1; bool usageCount=false; uint8_t updateChannel=0; } settings;
+struct esp_partition_t { uint32_t size=2*1024*1024; };
+esp_partition_t nextPartition;
+const esp_partition_t *esp_ota_get_next_update_partition(const void *) { return &nextPartition; }
 struct WiFiClientSecure { std::istream *body=nullptr; };
 // The firmware parses the body through TlsBodyReader(tls): read the response
 // that httpsGet() attached to the connection.
@@ -71,35 +74,47 @@ struct HTTPClient {
     std::string getString() const { return body; }
     void end() {}
 };
-struct Response { int code=200; std::string body; bool chunked=false; } manifest, api;
+struct Response { int code=200; std::string body; bool chunked=false; } manifest, api, rustReleases;
 std::vector<std::string> requests;
 bool httpsGet(String url, WiFiClientSecure &tls, HTTPClient &http, int *code) {
     requests.push_back(url);
-    const auto &r=(url.find("update.json")!=std::string::npos || url.find("beta.json")!=std::string::npos)?manifest:api;
+    const auto &r=url.find("releases?per_page=20")!=std::string::npos?rustReleases:
+                  (url.find("update.json")!=std::string::npos || url.find("beta.json")!=std::string::npos)?manifest:api;
     http.body=r.body; http.chunked=r.chunked; *code=r.code; tls.body=&http.getStream(); return *code==200;
 }
 int installs=0, pings=0;
 GithubInstallResult installResult=GithubInstallResult::Done;
-GithubInstallResult install() { ++installs; return installResult; }
+GithubInstallResult install(GithubUpdate &,const String &,const String &) { ++installs; return installResult; }
 void ping() { ++pings; }
 '''
 tests = r'''
-const char *valid=R"({"tag_name":"v1.0.11","assets":[
+const char *valid=R"({"tag_name":"v2.6.6","assets":[
  {"name":"other-firmware.bin","browser_download_url":"other"},
  {"name":"test-firmware.bin","browser_download_url":"firmware"},
  {"name":"test-firmware.bin.sig","browser_download_url":"signature"}]})";
 void reset() {
     state=GithubUpdate(); firmwareUrl=""; signatureUrl="";
-    installRequested=false; checkRequested=false; retryInstall=false; installFailures=0; installRetryAt=0; installResult=GithubInstallResult::Done; nextCheck=kFirstCheckMs; nextPing=kFirstPingMs;
+    rustMigration=GithubUpdate(); rustFirmwareUrl=""; rustSignatureUrl="";
+    installRequested=false; checkRequested=false; rustCheckRequested=false; rustInstallRequested=false;
+    retryInstall=false; installFailures=0; installRetryAt=0; installResult=GithubInstallResult::Done; nextCheck=kFirstCheckMs; nextPing=kFirstPingMs;
     refusedVersion[0]=refusedError[0]=0;
     nowMs=0; settings.githubUpdate=1; settings.updateChannel=0; settings.usageCount=false; WiFi.connected=true; ESP.heap=100000;
+    nextPartition.size=2*1024*1024;
     installs=pings=0; requests.clear(); manifest={200,valid,false}; api={403,"",false};
+    rustReleases={200,R"([{"tag_name":"v9.0.0","assets":[]},
+      {"tag_name":"rust-v3.0.0-beta.1","assets":[
+        {"name":"test-rust-firmware.bin","size":123456},
+        {"name":"test-rust-firmware.bin.sig","size":72}]},
+      {"tag_name":"rust-v3.0.0-beta.0","assets":[
+        {"name":"test-rust-firmware.bin","size":1001},
+        {"name":"test-rust-firmware.bin.sig","size":72}]}])",false};
     ota::release(ota::Owner::Web); ota::release(ota::Owner::Github);
 }
 int main() {
     char version[24];
-    assert(findVersion("BDLMiner v1.0.11",version,sizeof(version)) && !strcmp(version,"1.0.11"));
-    assert(compareVersions("1.0.11","1.0.10")>0 && compareVersions("1.0","1.0.0")==0);
+    assert(findVersion("BDLMiner v2.6.6",version,sizeof(version)) && !strcmp(version,"2.6.6"));
+    assert(compareVersions("2.6.6","2.6.5")>0 && compareVersions("3.0.0-beta.1","3.0.0-beta.0")>0);
+    assert(compareVersions("1.0","1.0.0")==0);
 
     reset(); assert(check());
     assert(state.checked && state.available && requests.size()==1);
@@ -110,9 +125,9 @@ int main() {
     reset(); manifest={200,"{invalid",false}; api={200,valid,false}; assert(check() && requests.size()==2);
     reset(); manifest={404,"",false}; assert(!check());
     assert(strstr(state.error,"HTTP 404") && strstr(state.error,"HTTP 403"));
-    reset(); manifest.body=R"({"tag_name":"v1.0.12","assets":[]})"; assert(!check());
+    reset(); manifest.body=R"({"tag_name":"v2.6.7","assets":[]})"; assert(!check());
     assert(!state.available && strstr(state.error,"no signed firmware"));
-    reset(); manifest.body=R"({"tag_name":"v1.0.10","assets":[]})"; assert(check());
+    reset(); manifest.body=R"({"tag_name":"v2.6.5","assets":[]})"; assert(check());
     assert(state.checked && !state.available && !state.error[0]);
 
     reset(); ghUpdatePoll(); assert(requests.empty());
@@ -156,7 +171,7 @@ int main() {
     reset(); settings.githubUpdate=2; installResult=GithubInstallResult::Retry;
     nowMs=kFirstCheckMs; ghUpdatePoll(); manifest.code=404; api.code=403;
     nowMs=nextCheck; ghUpdatePoll(); assert(installs==1 && retryInstall && ghUpdateState().retrySeconds==300);
-    reset(); manifest.body=R"({"tag_name":"v2.0.0-beta.1","assets":[{"name":"test-firmware.bin","browser_download_url":"firmware"},{"name":"test-firmware.bin.sig","browser_download_url":"signature"}]})";
+    reset(); manifest.body=R"({"tag_name":"v2.6.6-beta.1","assets":[{"name":"test-firmware.bin","browser_download_url":"firmware"},{"name":"test-firmware.bin.sig","browser_download_url":"signature"}]})";
     assert(!check() && !state.available && strstr(state.error,"beta channel"));
     settings.updateChannel=1; assert(check() && state.available);
     assert(requests.back()=="https://bdlglua.github.io/BDLMinerV2/updates/beta.json");
@@ -165,6 +180,22 @@ int main() {
     manifest={200,valid,false}; nowMs=0; ghUpdatePoll(); // synchronize scheduler channel
     assert(ghUpdateInstall()); settings.updateChannel=0; ESP.heap=1000; ghUpdatePoll();
     assert(!installRequested && !retryInstall && !state.available && firmwareUrl.empty());
+    reset(); assert(checkRustMigration());
+    assert(rustMigration.checked && rustMigration.available && !strcmp(rustMigration.version,"3.0.0-beta.1"));
+    assert(rustFirmwareUrl=="https://github.com/bdlglua/BDLMinerV2/releases/download/rust-v3.0.0-beta.1/test-rust-firmware.bin");
+    reset(); nextPartition.size=1000; assert(checkRustMigration());
+    assert(!rustMigration.available && strstr(rustMigration.error,"no fitting signed Rust image"));
+    reset(); rustReleases={503,"",false}; assert(!checkRustMigration());
+    assert(!rustMigration.checked && strstr(rustMigration.error,"HTTP 503"));
+    reset(); rustReleases={200,"{}",false}; assert(!checkRustMigration());
+    assert(!rustMigration.checked && strstr(rustMigration.error,"expected an array"));
+    reset(); settings.githubUpdate=0; assert(ghRustMigrationCheck());
+    ghUpdatePoll();
+    assert(rustMigration.checked && rustMigration.available && requests.size()==1);
+    assert(ghRustMigrationInstall() && !ghRustMigrationInstall());
+    ghUpdatePoll(); assert(installs==1 && !rustInstallRequested);
+    reset(); rustMigration.available=true; settings.githubUpdate=2; nowMs=kFirstCheckMs; ghUpdatePoll();
+    assert(installs==1 && rustMigration.available && !rustMigration.installing && !rustInstallRequested);
     puts("GitHub discovery and scheduling: SemVer stable/beta isolation, manifest, API fallback, retries, status and OTA isolation passed");
 }
 '''

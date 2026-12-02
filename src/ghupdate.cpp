@@ -47,9 +47,13 @@ constexpr uint32_t kMinHeap = kTlsMinFree;
 
 GithubUpdate state;
 String firmwareUrl, signatureUrl;
+GithubUpdate rustMigration;
+String rustFirmwareUrl, rustSignatureUrl;
 portMUX_TYPE stateMux = portMUX_INITIALIZER_UNLOCKED;
 std::atomic<bool> installRequested{false};
 std::atomic<bool> checkRequested{false};
+std::atomic<bool> rustCheckRequested{false};
+std::atomic<bool> rustInstallRequested{false};
 std::atomic<uint32_t> installRetryAt{0};
 bool retryInstall = false;
 uint8_t installFailures = 0;
@@ -61,11 +65,17 @@ char refusedVersion[24] = "";
 char refusedError[80] = "";
 uint32_t nextPing = kFirstPingMs;
 
-void setError(const char *fmt, const char *arg = "") {
+void setErrorFor(GithubUpdate &target, const char *fmt, const char *arg = "") {
+    char message[sizeof(target.error)];
+    snprintf(message, sizeof(message), fmt, arg);
     portENTER_CRITICAL(&stateMux);
-    snprintf(state.error, sizeof(state.error), fmt, arg);
+    strlcpy(target.error, message, sizeof(target.error));
     portEXIT_CRITICAL(&stateMux);
-    logf("[update] %s\n", state.error);
+    logf("[update] %s\n", message);
+}
+
+void setError(const char *fmt, const char *arg = "") {
+    setErrorFor(state, fmt, arg);
 }
 
 // "1.2.10" > "1.2.9", "1.0.1" > "1.0"; stable > beta > alpha.
@@ -224,6 +234,81 @@ bool check() {
     return !(newer && !available); // release assets can still be uploading; check again sooner
 }
 
+// Rust releases are a separate, prerelease channel. They are discovered only
+// after an explicit dashboard request and can never be installed automatically.
+bool checkRustMigration() {
+    WiFiClientSecure tls;
+    HTTPClient http;
+    int code = 0;
+    const String url = "https://api.github.com/repos/" GITHUB_REPO "/releases?per_page=20";
+    if (!httpsGet(url, tls, http, &code)) {
+        setErrorFor(rustMigration, "Rust releases unavailable: HTTP %s", String(code).c_str());
+        return false;
+    }
+
+    JsonDocument doc, filter;
+    filter[0]["tag_name"] = true;
+    filter[0]["assets"][0]["name"] = true;
+    filter[0]["assets"][0]["size"] = true;
+    TlsBodyReader body(tls);
+    DeserializationError err =
+        http.getSize() > 0 ? deserializeJson(doc, body, DeserializationOption::Filter(filter))
+                           : deserializeJson(doc, http.getString(), DeserializationOption::Filter(filter));
+    http.end();
+    if (err) {
+        setErrorFor(rustMigration, "invalid Rust release list: %s", err.c_str());
+        return false;
+    }
+    JsonArray releases = doc.as<JsonArray>();
+    if (releases.isNull()) {
+        setErrorFor(rustMigration, "invalid Rust release list: expected an array");
+        return false;
+    }
+
+    char bestVersion[sizeof(rustMigration.version)] = "";
+    bool newerRelease = false;
+    const esp_partition_t *nextPartition = esp_ota_get_next_update_partition(nullptr);
+    for (JsonObject release : releases) {
+        const char *tag = release["tag_name"] | "";
+        if (strncmp(tag, "rust-v", 6) != 0) continue;
+        char version[sizeof(rustMigration.version)];
+        if (!findVersion(tag, version, sizeof(version)) || compareVersions(version, FW_VERSION) <= 0) continue;
+        newerRelease = true;
+        bool signatureFound = false;
+        uint32_t imageSize = 0;
+        for (JsonObject asset : release["assets"].as<JsonArray>()) {
+            const char *name = asset["name"] | "";
+            if (!strcmp(name, FW_ENV "-rust-firmware.bin")) imageSize = asset["size"] | 0;
+            signatureFound |= !strcmp(name, FW_ENV "-rust-firmware.bin.sig");
+        }
+        if (nextPartition && imageSize && imageSize <= nextPartition->size && signatureFound &&
+            (!bestVersion[0] || compareVersions(version, bestVersion) > 0)) {
+            strlcpy(bestVersion, version, sizeof(bestVersion));
+        }
+    }
+
+    portENTER_CRITICAL(&stateMux);
+    rustMigration.checked = true;
+    rustMigration.available = bestVersion[0] != 0;
+    strlcpy(rustMigration.version, bestVersion, sizeof(rustMigration.version));
+    rustMigration.error[0] = 0;
+    portEXIT_CRITICAL(&stateMux);
+
+    if (bestVersion[0]) {
+        const String base = "https://github.com/" GITHUB_REPO "/releases/download/rust-v" + String(bestVersion) + "/";
+        rustFirmwareUrl = base + FW_ENV "-rust-firmware.bin";
+        rustSignatureUrl = rustFirmwareUrl + ".sig";
+        logf("[update] signed Rust %s is available for " FW_ENV "\n", bestVersion);
+    } else {
+        rustFirmwareUrl = "";
+        rustSignatureUrl = "";
+        if (newerRelease) setErrorFor(rustMigration, nextPartition ? "no fitting signed Rust image for " FW_ENV
+                                                                  : "this board has no OTA slot");
+        logf("[update] no newer signed Rust image for " FW_ENV "\n");
+    }
+    return true;
+}
+
 // 0 when `sig` is a valid signature of `hash` (SHA-256) by the release key.
 int verifySignature(const uint8_t hash[32], const uint8_t *sig, size_t sigLen) {
     mbedtls_pk_context pk;
@@ -234,22 +319,24 @@ int verifySignature(const uint8_t hash[32], const uint8_t *sig, size_t sigLen) {
     return r;
 }
 
-GithubInstallResult install() {
+GithubInstallResult install(GithubUpdate &updateState, const String &imageUrl, const String &sigUrl) {
     ota::Guard update(ota::Owner::Github);
     if (!update) {
-        setError("another firmware update is already running");
+        setErrorFor(updateState, "another firmware update is already running");
         return GithubInstallResult::Retry;
     }
     if (!esp_ota_get_next_update_partition(nullptr)) {
-        setError("this board has no room for a second firmware: update by USB");
+        setErrorFor(updateState, "this board has no room for a second firmware: update by USB");
         return GithubInstallResult::Refused;
     }
+    char version[sizeof(updateState.version)];
     portENTER_CRITICAL(&stateMux);
-    state.installing = true;
-    state.progress = 0;
-    state.error[0] = 0;
+    updateState.installing = true;
+    updateState.progress = 0;
+    updateState.error[0] = 0;
+    strlcpy(version, updateState.version, sizeof(version));
     portEXIT_CRITICAL(&stateMux);
-    logf("[update] installing %s\n", state.version);
+    logf("[update] installing %s\n", version);
     // OTA ownership pauses miners. Only tlsConnect() takes the TLS/SHA
     // handshake locks, always in the same order; no outer SHA reservation.
 
@@ -263,30 +350,30 @@ GithubInstallResult install() {
     mbedtls_sha256_context sha;
     mbedtls_sha256_init(&sha);
     do {
-        if (!httpsGet(signatureUrl, tls, http, &code)) {
-            setError("cannot download the signature (HTTP %s)",
+        if (!httpsGet(sigUrl, tls, http, &code)) {
+            setErrorFor(updateState, "cannot download the signature (HTTP %s)",
                      (String(code) + (code == kStatusLinkRefused ? ": GitHub refused its download link" : "")).c_str());
             break;
         }
         int signatureSize = http.getSize();
         if (signatureSize <= 0 || signatureSize > int(sizeof(sig))) {
-            setError("invalid signature response length");
+            setErrorFor(updateState, "invalid signature response length");
             break;
         }
         sigLen = TlsBodyReader(tls).readBytes(sig, signatureSize);
         http.end();
         if (sigLen != size_t(signatureSize)) {
-            setError("signature download interrupted");
+            setErrorFor(updateState, "signature download interrupted");
             break;
         }
-        if (!httpsGet(firmwareUrl, tls, http, &code)) {
-            setError("cannot download the firmware (HTTP %s)",
+        if (!httpsGet(imageUrl, tls, http, &code)) {
+            setErrorFor(updateState, "cannot download the firmware (HTTP %s)",
                      (String(code) + (code == kStatusLinkRefused ? ": GitHub refused its download link" : "")).c_str());
             break;
         }
         int size = http.getSize();
         if (size <= 0 || !Update.begin(size)) {
-            setError("cannot start the update: %s", Update.errorString());
+            setErrorFor(updateState, "cannot start the update: %s", Update.errorString());
             break;
         }
         sha256Starts(&sha, 0);
@@ -296,11 +383,11 @@ GithubInstallResult install() {
         // be unverified). The image itself must say this board, this version.
         static image_marker::Scanner boardMarker, versionMarker;  // off the task stack; set() starts afresh
         boardMarker.set("", FW_ENV);
-        versionMarker.set("BDLMinerV1/", state.version);
+        versionMarker.set("BDLMinerV1/", version);
         WiFiClient *stream = http.getStreamPtr();
         if (!stream) {
             Update.abort();
-            setError("firmware stream disconnected");
+            setErrorFor(updateState, "firmware stream disconnected");
             break;
         }
         static uint8_t buf[2048];
@@ -319,32 +406,32 @@ GithubInstallResult install() {
             if (Update.write(buf, n) != (size_t)n) break;
             done += n;
             portENTER_CRITICAL(&stateMux);
-            state.progress = (uint64_t)done * 100 / size;
+            updateState.progress = (uint64_t)done * 100 / size;
             portEXIT_CRITICAL(&stateMux);
             vTaskDelay(1);  // the screen and web server keep running
         }
         http.end();
         if (done != size) {
             Update.abort();
-            setError("download interrupted at %s%%", String(state.progress).c_str());
+            setErrorFor(updateState, "download interrupted at %s%%", String(updateState.progress).c_str());
             break;
         }
         uint8_t hash[32];
         sha256Finish(&sha, hash);
         if (verifySignature(hash, sig, sigLen)) {
             Update.abort();
-            setError("bad signature: update refused");
+            setErrorFor(updateState, "bad signature: update refused");
             result = GithubInstallResult::Refused;
             break;
         }
         if (!boardMarker.found() || !versionMarker.found()) {
             Update.abort();
-            setError("not firmware %s for this board: update refused", state.version);
+            setErrorFor(updateState, "not firmware %s for this board: update refused", version);
             result = GithubInstallResult::Refused;
             break;
         }
         if (!Update.end(true)) {
-            setError("cannot finish the update: %s", Update.errorString());
+            setErrorFor(updateState, "cannot finish the update: %s", Update.errorString());
             break;
         }
         ok = true;
@@ -354,14 +441,14 @@ GithubInstallResult install() {
     // After a success `installing` stays set: the screen keeps showing the
     // update window until the restart.
     portENTER_CRITICAL(&stateMux);
-    if (ok) state.progress = 100;
-    else state.installing = false;
+    if (ok) updateState.progress = 100;
+    else updateState.installing = false;
     portEXIT_CRITICAL(&stateMux);
     if (ok) {
         trialConfirm("a newer firmware is installed");  // the running one worked
-        trialExpect(state.version);
+        trialExpect(version);
         char why[48];
-        snprintf(why, sizeof(why), "updated to %s from GitHub", state.version);
+        snprintf(why, sizeof(why), "updated to %s from GitHub", version);
         logf("[update] %s, restarting\n", why);
         minerSaveStats();
         setRestartReason(why);
@@ -390,6 +477,28 @@ void ping() {
 
 void ghUpdatePoll() {
     if (ota::busy()) return;
+    if (rustCheckRequested.load() || rustInstallRequested.load()) {
+        if (!WiFi.isConnected() || ESP.getFreeHeap() < kMinHeap) {
+            setErrorFor(rustMigration, "Rust update waiting: %s", WiFi.isConnected() ? "low memory" : "no WiFi");
+            return;
+        }
+        if (rustCheckRequested.exchange(false)) {
+            portENTER_CRITICAL(&stateMux);
+            rustMigration.checking = true;
+            portEXIT_CRITICAL(&stateMux);
+            checkRustMigration();
+            portENTER_CRITICAL(&stateMux);
+            rustMigration.checking = false;
+            portEXIT_CRITICAL(&stateMux);
+            return;
+        }
+        if (rustInstallRequested.exchange(false)) {
+            GithubUpdate migration = ghRustMigrationState();
+            if (migration.available) install(rustMigration, rustFirmwareUrl, rustSignatureUrl);
+            else setErrorFor(rustMigration, "no signed Rust update is available");
+            return;
+        }
+    }
     static uint8_t activeChannel=0;
     if(activeChannel!=settings.updateChannel){
         activeChannel=settings.updateChannel;installRequested=false;retryInstall=false;installFailures=0;
@@ -425,7 +534,7 @@ void ghUpdatePoll() {
         GithubUpdate current = ghUpdateState();
         bool automatic = settings.githubUpdate == 2 && strcmp(current.version, refusedVersion);
         if (ready && (requestedInstall || retryInstall || automatic) && current.available) {
-            GithubInstallResult result = install();
+            GithubInstallResult result = install(state, firmwareUrl, signatureUrl);
             if (result == GithubInstallResult::Refused) {
                 GithubUpdate failed = ghUpdateState();
                 strlcpy(refusedVersion, failed.version, sizeof(refusedVersion));
@@ -479,16 +588,50 @@ GithubUpdate ghUpdateState() {
 
 bool ghUpdateCheck() {
     GithubUpdate current = ghUpdateState();
-    if (!settings.githubUpdate || current.checking || current.installing || ota::busy()) return false;
+    if (!settings.githubUpdate || current.checking || current.installing || rustCheckRequested.load() ||
+        rustInstallRequested.load() || ota::busy()) return false;
     return !checkRequested.exchange(true);
 }
 
 bool ghUpdateInstall() {
     GithubUpdate current = ghUpdateState();
-    if (!settings.githubUpdate || !current.available || current.checking || current.installing || ota::busy()) return false;
+    if (!settings.githubUpdate || !current.available || current.checking || current.installing ||
+        rustCheckRequested.load() || rustInstallRequested.load() || ota::busy()) return false;
     if (installRequested.exchange(true)) return false;
     portENTER_CRITICAL(&stateMux);
     ++state.installRequest;
+    portEXIT_CRITICAL(&stateMux);
+    return true;
+}
+
+GithubUpdate ghRustMigrationState() {
+    portENTER_CRITICAL(&stateMux);
+    GithubUpdate s = rustMigration;
+    portEXIT_CRITICAL(&stateMux);
+    s.checking = s.checking || rustCheckRequested.load();
+    s.installing = s.installing || rustInstallRequested.load();
+    return s;
+}
+
+bool ghRustMigrationCheck() {
+    GithubUpdate migration = ghRustMigrationState();
+    GithubUpdate update = ghUpdateState();
+    if (migration.checking || migration.installing || update.checking || update.installing || ota::busy()) return false;
+    if (rustCheckRequested.exchange(true)) return false;
+    portENTER_CRITICAL(&stateMux);
+    ++rustMigration.checkRequest;
+    portEXIT_CRITICAL(&stateMux);
+    return true;
+}
+
+bool ghRustMigrationInstall() {
+    GithubUpdate migration = ghRustMigrationState();
+    GithubUpdate update = ghUpdateState();
+    if (!migration.available || migration.checking || migration.installing || update.checking || update.installing ||
+        ota::busy()) return false;
+    if (rustInstallRequested.exchange(true)) return false;
+    portENTER_CRITICAL(&stateMux);
+    ++rustMigration.installRequest;
     portEXIT_CRITICAL(&stateMux);
     return true;
 }

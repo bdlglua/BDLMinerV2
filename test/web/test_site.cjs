@@ -31,7 +31,7 @@ async function main(){
   await page.addInitScript(()=>{window.WebSocket=class{constructor(){this.readyState=1;setTimeout(()=>this.onopen?.(),0)}send(){}close(){}}});
   await page.goto(url);await page.locator('[data-t="ctaInstall"]').waitFor();
   const siteFont=await page.evaluate(()=>getComputedStyle(document.body).fontFamily);
-  assert.match(siteFont,/Segoe UI.*system-ui/);
+  assert.match(siteFont,/DM Sans.*system-ui/);
   assert.equal(await page.locator('[data-t="ctaInstall"]').textContent(),'Install');
   assert.equal(await page.locator('#board-comparison,#demo-frame,#faq-search,#support').count(),0,'home must contain only home content');
   assert.equal(await page.locator('main h1').count(),1);

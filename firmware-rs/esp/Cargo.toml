@@ -1,9 +1,9 @@
-# The ESP32 firmware. Not part of the host workspace: it needs the esp Rust
+# The BDLMiner V3 ESP32 firmware. Not part of the host workspace: it needs the esp Rust
 # toolchain (espup) and builds ESP-IDF on its first build. See ../README.md.
 [package]
 name = "bdlminer-esp"
-description = "BDLMiner V2 firmware for ESP32 boards (ESP-IDF)"
-version = "2.6.1"
+description = "BDLMiner V3 firmware for ESP32 boards (ESP-IDF)"
+version = "3.0.0-beta.1"
 edition = "2021"
 rust-version = "1.87"
 license = "GPL-3.0-only"

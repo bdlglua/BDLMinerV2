@@ -122,19 +122,26 @@ pub fn web_version() -> String {
 fn page(app: &App, title: &str, body: &str, script: &str) -> Response {
     let lang = if app.settings().language == 1 { "fr" } else { "en" };
     let v = web_version();
+    let header = HEADER.replace("BDLMiner V2", "BDLMiner V3").replace("<b>V2</b>", "<b>V3</b>");
+    let body = body.replace("BDLMiner V2", "BDLMiner V3");
     let html = format!(
-        "<!doctype html><html lang=\"{lang}\"><head><title>{title}</title><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"dark\">\
+       "<!doctype html><html lang=\"{lang}\"><head><title>{title}</title><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"dark\">\
 <meta name=\"theme-color\" content=\"#0a0d12\"><meta name=\"mobile-web-app-capable\" content=\"yes\"><meta name=\"apple-mobile-web-app-capable\" content=\"yes\"><meta name=\"apple-mobile-web-app-status-bar-style\" content=\"black\">\
 <link rel=\"manifest\" href=\"/manifest.webmanifest\"><link rel=\"icon\" type=\"image/png\" href=\"/assets/icon-192.png\"><link rel=\"apple-touch-icon\" href=\"/assets/icon-192.png\">\
 <link rel=\"stylesheet\" href=\"/assets/style.css?v={v}\"><script>const LANG='{lang}';</script><script defer src=\"/assets/common.js?v={v}\"></script>\
-<script defer src=\"/assets/{script}.js?v={v}\"></script></head><body>{HEADER}{body}</div></div></body></html>"
-    );
+<script defer src=\"/assets/{script}.js?v={v}\"></script></head><body>{header}{body}</div></div></body></html>"
+   );
     Response::new(200, "text/html; charset=utf-8", html).no_store()
 }
 
 fn asset(mime: &'static str, data: &'static [u8]) -> Response {
     Response { status: 200, content_type: mime, headers: Vec::new(), body: Cow::Borrowed(data) }
         .header("Cache-Control", "public, max-age=31536000, immutable")
+}
+
+fn manifest() -> Response {
+    let body = String::from_utf8_lossy(MANIFEST).replace("BDLMiner V2", "BDLMiner V3");
+    Response::new(200, "application/manifest+json", body).header("Cache-Control", "public, max-age=31536000, immutable")
 }
 
 const ACCENTS: [&str; 5] = ["#f7931a", "#38d07a", "#3b9cf6", "#a66bf5", "#ec5aa0"];
@@ -447,6 +454,7 @@ pub fn stats(app: &App, history: bool, owner: bool) -> Value {
                "supported": app.system.ota_supported(), "release_url": release_url,
                "error": gu.error, "notes": notes}),
     );
+    o.insert("rust_migration".into(), json!({"supported": false}));
     j
 }
 
@@ -758,10 +766,10 @@ pub fn handle(app: &App, req: &Request) -> Response {
         (Get, "/assets/log.js") => asset("text/javascript; charset=utf-8", LOG_JS),
         (Get, "/assets/icon-192.png") | (Get, "/favicon.ico") => asset("image/png", ICON_192),
         (Get, "/assets/icon-512.png") => asset("image/png", ICON_512),
-        (Get, "/manifest.webmanifest") => asset("application/manifest+json", MANIFEST),
-        (Get, "/") => page(app, "BDLMiner V2", DASHBOARD, "dashboard"),
-        (Get, "/settings") => page(app, "BDLMiner V2 settings", SETTINGS_PAGE, "settings"),
-        (Get, "/log") => page(app, "BDLMiner V2 log", LOG_PAGE, "log"),
+        (Get, "/manifest.webmanifest") => manifest(),
+        (Get, "/") => page(app, "BDLMiner V3", DASHBOARD, "dashboard"),
+        (Get, "/settings") => page(app, "BDLMiner V3 settings", SETTINGS_PAGE, "settings"),
+        (Get, "/log") => page(app, "BDLMiner V3 log", LOG_PAGE, "log"),
         (Get, "/api/stats") => {
             // Other miners' dashboards on the local network get everything;
             // any other site gets the readings only.

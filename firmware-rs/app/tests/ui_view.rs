@@ -42,7 +42,7 @@ fn inputs() -> Inputs {
         pool_host: "public-pool.io".into(),
         ip: "192.168.1.40".into(),
         board: "M5StickC Plus2".into(),
-        firmware: "2.6.1".into(),
+        firmware: "3.0.0-beta.1".into(),
         free_heap: 123_456,
         uptime: 3_725,
         ..Default::default()
@@ -77,7 +77,7 @@ fn every_page_on_every_size() {
         assert!(drawn(&fb) > 1000);
         save(&fb, &format!("portal_{w}x{h}"));
         let mut fb = Framebuffer::new(w, h);
-        view.message(&mut fb, "BDLMiner V2", "2.6.1", "Connecting to WiFi");
+        view.message(&mut fb, "BDLMiner V3", "3.0.0-beta.1", "Connecting to WiFi");
         save(&fb, &format!("splash_{w}x{h}"));
         let mut fb = Framebuffer::new(w, h);
         view.alert(&mut fb, "BLOCK FOUND!", "923,456", "Press a button");

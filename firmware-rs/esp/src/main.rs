@@ -1,4 +1,4 @@
-//! BDLMiner V2 for ESP32 boards, in Rust on ESP-IDF.
+//! BDLMiner V3 for ESP32 boards, in Rust on ESP-IDF.
 //!
 //! Boot: settings from NVS, WiFi (saved network, fallbacks, else the setup
 //! portal), SNTP, the hardware SHA miner on the last core and a software
@@ -269,6 +269,7 @@ fn spawn_pinned(
 fn main() -> anyhow::Result<()> {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
+    let _compat_marker = std::hint::black_box(concat!(env!("BDL_COMPAT_ENV"), "\0"));
 
     let peripherals = Peripherals::take()?;
     // Bitaxe Gamma 601: the ASIC held in reset before anything else.
@@ -323,7 +324,7 @@ fn main() -> anyhow::Result<()> {
     #[cfg(feature = "display")]
     if display::begin(&app) {
         let version = format!("v{} (Rust)", bdlminer_app::platform::FW_VERSION);
-        display::message("BDLMiner V2", app.board.name, &version);
+        display::message("BDLMiner V3", app.board.name, &version);
     } else {
         app.log("[ui] display could not start");
     }
@@ -365,8 +366,6 @@ fn main() -> anyhow::Result<()> {
                 })
         });
     if !joined {
-        #[cfg(feature = "display")]
-        display::portal(&app, &bdlminer_app::app::portal_ap_name(app.mac), &app.portal_password());
         portal::run(app.clone(), &mut wifi);
     }
     let ip = wifi::station_ip().unwrap_or_default();
