@@ -4,7 +4,21 @@
 #include <array>
 
 namespace sv2 {
+// Limits for Stratum V2: 16384 bytes per frame is the spec maximum.
+// PSRAM boards can use the full limit; non-PSRAM boards need to stay below 8192
+// to avoid fragmenting internal RAM (WiFi, lwIP, DMA stacks).
 constexpr size_t kMaxPayload = 16384;
+
+// PSRAM detection: platform-specific implementation.
+// ESP32: uses heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0
+// Other platforms: returns false (fallback to non-PSRAM limits)
+inline bool hasPSRAM() {
+#ifdef CONFIG_ESP32_HAS_PSRAM
+    return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+#else
+    return false;
+#endif
+}
 struct Frame {
     uint16_t extension; uint8_t type; std::vector<uint8_t> payload;
     Frame(uint16_t ext = 0, uint8_t message = 0, std::vector<uint8_t> data = {})

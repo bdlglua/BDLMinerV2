@@ -1,12 +1,11 @@
 # BDLMiner V3 firmware workspace.
 #   core  portable mining core (SHA-256d, Stratum V1/V2, addresses, ASIC wire protocols)
 #   app   hardware-independent firmware logic (settings, miner state, pool sessions, web API)
-#   host  the same miner on a PC (software SHA-256d), for development and tests
 #   esp   the ESP32 firmware (ESP-IDF); built with the esp toolchain, see README.md
 [workspace]
 resolver = "2"
-members = ["core", "app", "host"]
-exclude = ["esp"]
+members = ["core", "app", "host", "esp"]
+exclude = []
 
 [workspace.package]
 version = "3.0.0-beta.1"

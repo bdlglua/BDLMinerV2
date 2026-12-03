@@ -6,11 +6,15 @@ preserved; older records without a coin field default to BTC.
 | Profile | Protocols | Recognized payout address formats |
 | --- | --- | --- |
 | Bitcoin (BTC) | Stratum V1 or native V2 | Bitcoin Base58Check, Bech32/Bech32m |
-| Bitcoin Cash (BCH) | Stratum V1 | `bitcoincash:` CashAddr (prefix optional), legacy Base58Check |
+| Bitcoin Cash (BCH) | Stratum V1 or native V2 | `bitcoincash:` CashAddr (prefix optional), legacy Base58Check |
 | Bitcoin SV (BSV) | Stratum V1 | Legacy Base58Check, according to the pool's payout policy |
 | eCash (XEC) | Stratum V1 | `ecash:` CashAddr (prefix optional), legacy Base58Check |
 | DigiByte SHA-256d (DGB) | Stratum V1, SHA-256d port only | DigiByte Base58Check, `dgb1` Bech32/Bech32m |
 | Peercoin (PPC), proof of work | Stratum V1 | Peercoin Base58Check (`P`/`p`), `pc1` Bech32/Bech32m |
+
+**Stratum V2 support for BCH**: BDLMiner v2.6.7+ supports native Stratum V2 for Bitcoin Cash, including compatibility with P2Pool v2's large coinbase transactions. The implementation handles the extended channel protocol with proper frame parsing, job validation, and share submission. Other SHA-256d chains (BSV, XEC, DGB, PPC) remain on Stratum V1 due to differences in their consensus rules, job structures, or header formats that are not yet verified for SV2 compatibility.
+
+**Stratum V2 memory limits**: Boards with PSRAM use the full Stratum V2 limits (16384 bytes per frame, 32768 bytes cumulative for pending jobs). Boards without PSRAM use reduced limits (8192 bytes per frame, 16384 bytes cumulative) to avoid fragmenting internal RAM used by WiFi, lwIP and DMA stacks. The firmware automatically detects PSRAM availability at startup and adjusts the limits accordingly.
 
 Account-based pools remain supported. The payout/username field is not required
 to be a wallet address when the pool asks for an account name.

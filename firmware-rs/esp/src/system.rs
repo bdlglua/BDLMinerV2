@@ -203,3 +203,8 @@ pub fn memory() -> String {
     };
     format!("internal {} KB free (block {} KB), {psram}", free / 1024, block / 1024)
 }
+
+/// Returns true if the board has external PSRAM available.
+pub fn has_psram() -> bool {
+    unsafe { heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0 }
+}

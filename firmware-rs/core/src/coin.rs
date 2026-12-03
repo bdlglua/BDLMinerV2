@@ -124,7 +124,10 @@ impl Coin {
     }
     /// Why this pool cannot be used for the coin, `None` when it can.
     pub fn pool_error(self, host: &str, protocol: u8) -> Option<&'static str> {
-        if self != Coin::Btc && protocol != 0 {
+        // BCH now supports native Stratum V2. All other coins remain on V1.
+        // DGB, BSV, XEC, PPC are SHA-256d chains but have different job/consensus rules;
+        // enable SV2 only after verifying their protocol compatibility in the mining code.
+        if self != Coin::Btc && self != Coin::Bch && protocol != 0 {
             return Some("This cryptocurrency requires Stratum V1");
         }
         if !self.pool_compatible(host) {

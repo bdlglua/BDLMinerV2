@@ -7,6 +7,11 @@ pub const MAX_PAYLOAD: usize = 16384;
 const MAX_PENDING: usize = 32;
 const JOB_SLOTS: usize = 8;
 
+// PSRAM detection for Rust: uses the same allocator check as C++.
+fn has_psram() -> bool {
+    bdlminer_esp::system::has_psram()
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Frame {
     pub extension: u16,
@@ -299,7 +304,9 @@ impl Protocol {
 
     pub fn handle(&mut self, f: &Frame) -> Event {
         self.acknowledgments.clear();
-        if f.extension & 0x7fff != 0 || f.payload.len() > MAX_PAYLOAD {
+        // Adjust max payload based on PSRAM availability to avoid internal RAM fragmentation.
+        let limit = if has_psram() { MAX_PAYLOAD } else { 8192 };
+        if f.extension & 0x7fff != 0 || f.payload.len() > limit {
             return self.fail("Unsupported SV2 frame");
         }
         let mut r = Reader::new(&f.payload);
@@ -532,7 +539,9 @@ impl Protocol {
                 bytes += old.job.coinb1.len() + old.job.coinb2.len();
             }
         }
-        if bytes > 32768 {
+        // Cumulative job memory limit: 32768 for PSRAM boards, 16384 for non-PSRAM.
+        let job_limit = if has_psram() { 32768 } else { 16384 };
+        if bytes > job_limit {
             return self.fail("SV2 pending job memory limit exceeded");
         }
         let future = slot.future;

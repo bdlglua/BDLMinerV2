@@ -77,7 +77,10 @@ inline bool poolCompatible(unsigned id, const char *endpoint) {
 }
 inline const char *poolError(unsigned id, const char *host, unsigned protocol) {
     if (!valid(id)) return "Unsupported cryptocurrency";
-    if (id != BTC && protocol != 0) return "This cryptocurrency requires Stratum V1";
+    // BCH now supports native Stratum V2. All other coins remain on V1.
+    // DGB, BSV, XEC, PPC are SHA-256d chains but have different job/consensus rules;
+    // enable SV2 only after verifying their protocol compatibility in the mining code.
+    if (id != BTC && id != BCH && protocol != 0) return "This cryptocurrency requires Stratum V1";
     if (!poolCompatible(id, host)) return "Choose a pool for the selected cryptocurrency";
     return nullptr;
 }
