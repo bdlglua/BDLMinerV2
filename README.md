@@ -106,7 +106,7 @@ Solo mining is educational: a payout requires finding a valid block.
 - [My miners remotely](https://miner.bdl-pool.com/remote.html) · [Setup](docs/remote-access.md) / [Français](docs/remote-access.fr.md)
 - [Troubleshooting FAQ](https://miner.bdl-pool.com/faq.html) · [Shares explained](docs/guide.md#pool-shares-and-local-records)
 - [Coin and pool setup](docs/mining-coins.md)
-- [Stable v2.6.6 release notes](docs/releases/v2.6.5.md) / [Français](docs/releases/v2.6.5.fr.md) · [All releases](https://github.com/bdlglua/BDLMinerV2/releases)
+- [Stable v2.6.6 release notes](docs/releases/v2.6.6.md) / [Français](docs/releases/v2.6.6.fr.md) · [All releases](https://github.com/bdlglua/BDLMinerV2/releases)
 - [Build from source](docs/development.md) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ### Pools for ESP32
