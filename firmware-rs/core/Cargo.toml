@@ -9,16 +9,14 @@ publish.workspace = true
 
 [features]
 default = ["sv2-noise"]
-# Stratum V2 Noise_NX (secp256k1 EllSwift + ChaCha20-Poly1305).
 sv2-noise = ["dep:secp256k1", "dep:chacha20poly1305"]
-# Hardware-specific Stratum V2 identities and version-rolling requirements.
 asic = []
+psram = []  # Enable when PSRAM is available on the hardware
 
 [dependencies]
 serde_json = { workspace = true }
 secp256k1 = { workspace = true, optional = true }
 chacha20poly1305 = { workspace = true, optional = true }
-bdlminer-esp = { path = "../esp" }
 
 [[bench]]
 name = "sha256d"

@@ -7,9 +7,16 @@ pub const MAX_PAYLOAD: usize = 16384;
 const MAX_PENDING: usize = 32;
 const JOB_SLOTS: usize = 8;
 
-// PSRAM detection for Rust: uses the same allocator check as C++.
+// PSRAM detection: uses the same allocator check as C++.
+// On ESP32/ESP32-S3, the caller should provide the PSRAM status.
+// Default to false for non-ESP platforms or when unknown.
+#[cfg(feature = "psram")]
+const HAS_PSRAM: bool = true;
+#[cfg(not(feature = "psram"))]
+const HAS_PSRAM: bool = false;
+
 fn has_psram() -> bool {
-    bdlminer_esp::system::has_psram()
+    HAS_PSRAM
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

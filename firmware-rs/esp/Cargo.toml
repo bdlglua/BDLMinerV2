@@ -14,7 +14,8 @@ name = "bdlminer-esp"
 harness = false
 
 [features]
-default = []
+default = ["psram"]
+psram = []
 # Boards with an M5 IMU near the battery default to a 65 C thermal limit.
 m5 = []
 # A screen and buttons (src/display.rs, src/lcd.rs). One board feature
@@ -39,7 +40,7 @@ gamma601 = ["display"]
 nerdnos = ["display"]
 
 [dependencies]
-bdlminer-core = { path = "../core" }
+bdlminer-core = { path = "../core", features = ["psram"] }
 bdlminer-app = { path = "../app" }
 esp-idf-svc = { version = "0.51", features = ["std", "alloc", "binstart"] }
 log = "0.4"
