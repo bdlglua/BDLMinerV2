@@ -130,7 +130,8 @@ impl Coin {
         if self != Coin::Btc && self != Coin::Bch && protocol != 0 {
             return Some("This cryptocurrency requires Stratum V1");
         }
-        if !self.pool_compatible(host) {
+        // BCH accepts any pool (Stratum V2 native), BTC accepts any pool, others check compatibility.
+        if !self.pool_compatible(host) && self != Coin::Bch {
             return Some("Choose a pool for the selected cryptocurrency");
         }
         None
