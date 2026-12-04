@@ -81,7 +81,8 @@ inline const char *poolError(unsigned id, const char *host, unsigned protocol) {
     // DGB, BSV, XEC, PPC are SHA-256d chains but have different job/consensus rules;
     // enable SV2 only after verifying their protocol compatibility in the mining code.
     if (id != BTC && id != BCH && protocol != 0) return "This cryptocurrency requires Stratum V1";
-    if (!poolCompatible(id, host)) return "Choose a pool for the selected cryptocurrency";
+    // BCH accepts all pools (native Stratum V2), others check compatibility.
+    if (!poolCompatible(id, host) && id != BCH) return "Choose a pool for the selected cryptocurrency";
     return nullptr;
 }
 } // namespace coin
