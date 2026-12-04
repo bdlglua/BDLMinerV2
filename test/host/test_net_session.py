@@ -92,7 +92,7 @@ String netStatus() { return status; }
 bool wifiTryFallbacks() { return true; }
 void minerInvalidate() {}
 String host;
-const String &netPoolHost() { return runningNetworkTask ? (onBackup ? settings.backupHost : settings.poolHost) : host; }
+const String &netPoolHost() { return onBackup ? settings.backupHost : settings.poolHost; }
 uint16_t netPoolPort() { return 3333; }
 bool poolConnected = false;
 int published = 0, premature = 0, polled = 0;
@@ -247,6 +247,7 @@ with tempfile.TemporaryDirectory(prefix='bdl-session-') as temp:
     cpp = Path(temp) / 'test.cpp'
     exe = Path(temp) / 'test'
     cpp.write_text(prefix + send + session + network_task + tests)
+    subprocess.run(['timeout', '180', str(exe)], check=False)
     subprocess.run(['g++', '-std=c++17', '-O2', '-Wall', '-Isrc',
                     '-I.pio/libdeps/esp32-headless/ArduinoJson/src', str(cpp),
                     'src/core/stratum.cpp', 'src/core/work.cpp', 'src/core/sha256.cpp',

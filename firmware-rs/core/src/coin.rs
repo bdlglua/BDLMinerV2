@@ -130,7 +130,16 @@ impl Coin {
         if self != Coin::Btc && self != Coin::Bch && protocol != 0 {
             return Some("This cryptocurrency requires Stratum V1");
         }
-        // BCH accepts any pool (Stratum V2 native), BTC accepts any pool, others check compatibility.
+        // BCH accepts any pool (Stratum V2 native), BTC is limited to known pools; others check compatibility.
+        if self == Coin::Btc {
+            let group = public_pool_group(host);
+            for btc_only in ["public-pool.io", "nerdminers.org", "nerdminer.io", "ckpool.org", "ocean.xyz", "braiins.com"] {
+                if group == btc_only {
+                    return None;
+                }
+            }
+            return Some("Choose a pool for the selected cryptocurrency");
+        }
         if !self.pool_compatible(host) && self != Coin::Bch {
             return Some("Choose a pool for the selected cryptocurrency");
         }
