@@ -104,9 +104,10 @@ fn web_validation_rejects_before_staging() {
         err(json!({"addr": "bc1q w"})),
         Some("The payout address can only hold plain letters, digits and symbols")
     );
+    // BCH accepts all pools (native Stratum V2), so no pool error is returned.
     assert_eq!(
         err(json!({"coin": 1, "addr": "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"})),
-        Some("Choose a pool for the selected cryptocurrency")
+        None
     );
     assert_eq!(
         err(
