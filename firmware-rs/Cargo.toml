@@ -4,8 +4,8 @@
 #   esp   the ESP32 firmware (ESP-IDF); built with the esp toolchain, see README.md
 [workspace]
 resolver = "2"
-members = ["core", "app", "host", "esp"]
-exclude = []
+members = ["core", "app", "host"]
+exclude = ["esp"]  # ESP32 firmware requires ESP-IDF, not available in CI
 
 [workspace.package]
 version = "3.0.0-beta.1"
