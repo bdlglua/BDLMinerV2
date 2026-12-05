@@ -161,6 +161,9 @@ impl SystemInfo for EspSystem {
     fn ota_supported(&self) -> bool {
         crate::ota::supported()
     }
+    fn psram(&self) -> bool {
+        has_psram()
+    }
     fn boot_reason(&self) -> String {
         let reason = unsafe { esp_reset_reason() };
         #[allow(non_upper_case_globals)]

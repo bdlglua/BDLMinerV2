@@ -62,7 +62,7 @@ pub fn device_host_name(mac: u64) -> String {
 }
 
 /// The pool task's view of the settings.
-pub fn pool_config(s: &Settings, board: &BoardProfile) -> PoolConfig {
+pub fn pool_config(s: &Settings, board: &BoardProfile, psram: bool) -> PoolConfig {
     PoolConfig {
         coin: s.coin(),
         main: Endpoint {
@@ -84,6 +84,7 @@ pub fn pool_config(s: &Settings, board: &BoardProfile) -> PoolConfig {
         native_agent: native_user_agent(),
         rotate_hours: s.rotate_hours,
         asic: board.asic(),
+        psram,
         hardware: board.hardware().into(),
         firmware: FW_VERSION.into(),
     }
@@ -133,7 +134,7 @@ impl App {
             mqtt: Default::default(),
             crashes: Default::default(),
             summary: Default::default(),
-            pool_config: pool_config(&values, &p.board),
+            pool_config: pool_config(&values, &p.board, p.system.psram()),
             watch: Watch::new(&p.board),
             brightness: AtomicU8::new(values.brightness),
             settings: RwLock::new(values),

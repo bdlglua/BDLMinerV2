@@ -807,7 +807,12 @@ static void testPeercoin() {
     CHECK(!address::parse("bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh", coin::PPC).valid());
     CHECK(coin::poolCompatible(coin::PPC, "stratum+tcp://peermining.org:3333"));
     CHECK(!coin::poolCompatible(coin::BTC, "peermining.org"));
-    CHECK(coin::poolError(coin::PPC, "peermining.org", 1));
+    for (unsigned id = 0; id < coin::Count; ++id) {
+        CHECK(!coin::poolError(id, "custom.pool.example", 0));
+        CHECK(!coin::poolError(id, "custom.pool.example", 1));
+    }
+    CHECK(!coin::poolError(coin::PPC, "peermining.org", 1));
+    CHECK(coin::poolError(coin::BCH, "public-pool.io", 1));
     CHECK(coin::halvingInterval(coin::PPC) == 0 && !coin::bitcoinData(coin::PPC));
 
     // Independent official genesis vector: legacy timestamped coinbase and

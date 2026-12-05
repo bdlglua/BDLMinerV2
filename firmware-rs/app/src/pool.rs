@@ -13,7 +13,7 @@ use bdlminer_core::pool_agent::PoolAgent;
 use bdlminer_core::stratum::{self, Event};
 use bdlminer_core::sv2_key::authority_key;
 use bdlminer_core::sv2_noise::{self, Noise};
-use bdlminer_core::sv2_protocol::{self as sv2, Frame, MAX_PAYLOAD};
+use bdlminer_core::sv2_protocol::{self as sv2, Frame, MAX_PAYLOAD, PSRAM_MAX_PAYLOAD};
 
 use crate::miner::Miner;
 use crate::platform::{Clock, Connection, Network, CLOCK_SET};
@@ -49,6 +49,8 @@ pub struct PoolConfig {
     pub rotate_hours: u8,
     /// ASIC boards negotiate (V1) and require (V2) version rolling.
     pub asic: bool,
+    /// Boards with external PSRAM raise SV2 frame and job memory limits.
+    pub psram: bool,
     pub hardware: String,
     pub firmware: String,
 }
@@ -386,9 +388,8 @@ impl<N: Network> Session<'_, N> {
             return out;
         }
         self.state.log(&format!("[pool] Stratum V2 Noise: server authority verified, identity \"{identity}\""));
-        let mut transport =
-            Transport { noise, buffer: vec![0; 22], got: 0, payload: false, started: None, header: (0, 0) };
-        let mut proto = sv2::Protocol::new();
+        let mut transport = Transport::new(noise, self.cfg.psram);
+        let mut proto = sv2::Protocol::with_psram(self.cfg.psram);
         let ep = self.endpoint();
         let Some(setup) =
             proto.setup(&ep.host, ep.port, identity, &self.cfg.hardware, &self.cfg.firmware, self.cfg.asic)
@@ -446,6 +447,11 @@ impl<N: Network> Session<'_, N> {
                         self.miner.pool_difficulty(proto.difficulty());
                     }
                     sv2::Event::Job | sv2::Event::Target if proto.has_job() => {
+                        if !self.cfg.coin.job_compatible(proto.job().version, proto.job().version_mask) {
+                            self.state.set_status("DGB requires a SHA-256d pool");
+                            out.had_work = false;
+                            return out;
+                        }
                         out.had_work = true;
                         self.publish(proto.job());
                         let height = proto.job().block_height(self.cfg.coin);
@@ -522,28 +528,63 @@ impl<N: Network> Session<'_, N> {
 /// shares and acknowledgments moving.
 struct Transport {
     noise: Noise,
+    max_payload: usize,
     buffer: Vec<u8>,
+    payload_buf: Vec<u8>,
     got: usize,
+    remaining: usize,
+    chunk_len: usize,
     payload: bool,
+    discard: bool,
     started: Option<u32>,
     header: (u16, u8),
 }
 
 impl Transport {
+    fn new(noise: Noise, psram: bool) -> Self {
+        Transport {
+            noise,
+            max_payload: if psram { PSRAM_MAX_PAYLOAD } else { MAX_PAYLOAD },
+            buffer: vec![0; 22],
+            payload_buf: Vec::new(),
+            got: 0,
+            remaining: 0,
+            chunk_len: 0,
+            payload: false,
+            discard: false,
+            started: None,
+            header: (0, 0),
+        }
+    }
+
     fn send<C: Connection>(&mut self, conn: &mut C, frame: &Frame) -> bool {
-        if frame.payload.is_empty() || frame.payload.len() > MAX_PAYLOAD {
+        if frame.payload.is_empty() || frame.payload.len() > self.max_payload {
             return false;
         }
         let n = frame.payload.len();
-        let header = [frame.extension as u8, (frame.extension >> 8) as u8, frame.kind, n as u8, (n >> 8) as u8, 0];
-        let (Ok(h), Ok(p)) = (self.noise.encrypt(&header), self.noise.encrypt(&frame.payload)) else { return false };
-        conn.write_all(&h).is_ok() && conn.write_all(&p).is_ok()
+        let header =
+            [frame.extension as u8, (frame.extension >> 8) as u8, frame.kind, n as u8, (n >> 8) as u8, (n >> 16) as u8];
+        let Ok(h) = self.noise.encrypt(&header) else { return false };
+        if conn.write_all(&h).is_err() {
+            return false;
+        }
+        for chunk in frame.payload.chunks(sv2_noise::MAX_RECORD) {
+            let Ok(p) = self.noise.encrypt(chunk) else { return false };
+            if conn.write_all(&p).is_err() {
+                return false;
+            }
+        }
+        true
     }
 
     fn reset(&mut self) {
         self.buffer = vec![0; 22];
+        self.payload_buf = Vec::new();
         self.got = 0;
+        self.remaining = 0;
+        self.chunk_len = 0;
         self.payload = false;
+        self.discard = false;
         self.started = None;
     }
 
@@ -566,23 +607,44 @@ impl Transport {
             let header = self.noise.decrypt(&self.buffer).map_err(|_| ())?;
             let extension = u16::from_le_bytes([header[0], header[1]]);
             let length = header[3] as usize | (header[4] as usize) << 8 | (header[5] as usize) << 16;
-            if length > MAX_PAYLOAD || extension & 0x7fff != 0 {
+            let discard = extension & 0x7fff != 0;
+            if !discard && length > self.max_payload {
                 return Err(());
             }
             self.header = (extension, header[2]);
             if length == 0 {
+                let kind = self.header.1;
                 self.reset();
-                return Ok(Some(Frame::new(extension, self.header.1, vec![])));
+                return Ok(if discard { None } else { Some(Frame::new(extension, kind, vec![])) });
             }
-            self.buffer = vec![0; length + sv2_noise::TAG_LEN];
+            self.discard = discard;
+            self.remaining = length;
+            self.payload_buf.clear();
+            if !discard {
+                self.payload_buf.reserve(length);
+            }
+            self.chunk_len = length.min(sv2_noise::MAX_RECORD);
+            self.buffer = vec![0; self.chunk_len + sv2_noise::TAG_LEN];
             self.got = 0;
             self.payload = true;
             return Ok(None);
         }
-        let payload = self.noise.decrypt(&self.buffer).map_err(|_| ())?;
-        let frame = Frame::new(self.header.0, self.header.1, payload);
-        self.reset();
-        Ok(Some(frame))
+        let chunk = self.noise.decrypt(&self.buffer).map_err(|_| ())?;
+        if !self.discard {
+            self.payload_buf.extend_from_slice(&chunk);
+        }
+        self.remaining -= self.chunk_len;
+        if self.remaining == 0 {
+            let discard = self.discard;
+            let payload = std::mem::take(&mut self.payload_buf);
+            let frame = Frame::new(self.header.0, self.header.1, payload);
+            self.reset();
+            return Ok(if discard { None } else { Some(frame) });
+        }
+        self.chunk_len = self.remaining.min(sv2_noise::MAX_RECORD);
+        self.buffer = vec![0; self.chunk_len + sv2_noise::TAG_LEN];
+        self.got = 0;
+        Ok(None)
     }
 }
 

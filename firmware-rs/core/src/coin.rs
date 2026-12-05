@@ -123,31 +123,8 @@ impl Coin {
         !BTC_ONLY.contains(&public_pool_group(&host))
     }
     /// Why this pool cannot be used for the coin, `None` when it can.
-    pub fn pool_error(self, host: &str, protocol: u8) -> Option<&'static str> {
-        // BCH now supports native Stratum V2. All other coins remain on V1.
-        // DGB, BSV, XEC, PPC are SHA-256d chains but have different job/consensus rules;
-        // enable SV2 only after verifying their protocol compatibility in the mining code.
-        if self != Coin::Btc && self != Coin::Bch && protocol != 0 {
-            return Some("This cryptocurrency requires Stratum V1");
-        }
-        // BCH accepts any pool (Stratum V2 native), BTC is limited to known pools; others check compatibility.
-        if self == Coin::Btc {
-            let group = public_pool_group(host);
-            // Accept known pools or "other" (e.g., localhost for tests)
-            for btc_only in
-                ["public-pool.io", "nerdminers.org", "nerdminer.io", "ckpool.org", "ocean.xyz", "braiins.com"]
-            {
-                if group == btc_only {
-                    return None;
-                }
-            }
-            // Accept "other" for localhost, tests, or custom pools
-            if group == "other" {
-                return None;
-            }
-            return Some("Choose a pool for the selected cryptocurrency");
-        }
-        if !self.pool_compatible(host) && self != Coin::Bch {
+    pub fn pool_error(self, host: &str, _protocol: u8) -> Option<&'static str> {
+        if !self.pool_compatible(host) {
             return Some("Choose a pool for the selected cryptocurrency");
         }
         None

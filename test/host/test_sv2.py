@@ -24,6 +24,8 @@ def find_sodium_headers():
     for package in ('framework-arduinoespressif32', 'framework-arduinoespressif32-libs'):
         for header in sorted((pio / 'packages' / package).glob('**/sodium/randombytes.h')):
             return header.parent.parent
+    if Path('/usr/include/sodium/randombytes.h').exists():
+        return Path('/usr/include')
     return None
 
 
@@ -189,10 +191,12 @@ class Peer:
         payload=aead(self.rx_key,self.rx,self.read(size+16),decrypt=True) if size else b''
         if size:self.rx+=1
         return extension,kind,payload
-    def send(self,kind,payload,channel=False,corrupt=False):
-        header=struct.pack('<HB',0x8000 if channel else 0,kind)+len(payload).to_bytes(3,'little')
+    def send(self,kind,payload,channel=False,corrupt=False,extension=None):
+        ext=(0x8000 if channel else 0) if extension is None else extension
+        header=struct.pack('<HB',ext,kind)+len(payload).to_bytes(3,'little')
         data=aead(self.tx_key,self.tx,header);self.tx+=1
-        if payload:data+=aead(self.tx_key,self.tx,payload);self.tx+=1
+        for offset in range(0,len(payload),65519):
+            data+=aead(self.tx_key,self.tx,payload[offset:offset+65519]);self.tx+=1
         if corrupt:data=data[:-1]+bytes([data[-1]^1])
         for offset in range(0,len(data),13):self.sock.sendall(data[offset:offset+13])
     def finish(self):
@@ -307,3 +311,36 @@ for board in ('BOARD_GAMMA601','BOARD_NERDNOS'):
     result=peer.finish()
     assert result[:5]==['1','2','0','1','0'] and result[-1]=='Pool needs version rolling',result
     print(board+': production Noise session requires rolling, rejects incompatible work, verifies rolled shares and permits failover')
+
+# Exercise PSRAM-enabled session with a >65519-byte multi-chunk Noise NewExtendedMiningJob frame.
+psram_driver=build/'session-psram'
+subprocess.run(['g++','-std=c++17','-O2','-Wall','-DTEST_SV2_PSRAM','-Itest/host/stubs/sv2',*common,
+                'test/host/sv2_session_driver.cpp','src/net_sv2.cpp','src/core/sv2_noise.cpp','src/core/sv2_key.cpp','src/core/sv2_protocol.cpp',
+                'src/core/work.cpp','src/core/sha256.cpp',*objects,'-l:'+library,'-o',str(psram_driver)],cwd=root,check=True)
+peer=Peer(driver=psram_driver)
+assert peer.receive()[1]==0
+peer.send(1,struct.pack('<HI',2,0))
+assert peer.receive()[1]==0x13
+peer.send(0x14,struct.pack('<II',1,7)+share_target+struct.pack('<H',8)+b'\x02\xaa\xbb'+struct.pack('<I',11))
+big_coinb1=b'\x01\x00\x00\x00'+bytes([0x11])*8000
+big_coinb2=bytes([0x22])*62000
+big_job=struct.pack('<IIBIBB',11,50,0,0x20000000,0,0)+struct.pack('<H',len(big_coinb1))+big_coinb1+struct.pack('<H',len(big_coinb2))+big_coinb2
+assert len(big_job)>65519
+peer.send(0x1f,big_job,channel=True)
+# Unknown SV2 extension frames (spec 3.4.1), including >16 KiB/empty, are discarded without breaking Noise sync.
+peer.send(0x01,bytes([0x5a])*20000,extension=0x4c54)
+peer.send(0x02,b'',extension=0x8000|0x5052)
+current=int(time.time())
+peer.send(0x20,struct.pack('<II',11,50)+bytes([0x33])*32+struct.pack('<II',current,0x1d00ffff),channel=True)
+for seq in (0,1):
+    extension,kind,payload=peer.receive();assert (extension,kind)==(0x8000,0x1b)
+    channel_id,sequence,job_id,nonce,ntime,version=struct.unpack('<6I',payload[:24])
+    assert (channel_id,sequence,job_id,ntime,version)==(7,seq,50,current,0x20000000)
+    extra=payload[25:]
+    merkle=sha(sha(big_coinb1+b'\xaa\xbb'+extra+big_coinb2))
+    candidate=struct.pack('<I',version)+bytes([0x33])*32+merkle+struct.pack('<III',ntime,0x1d00ffff,nonce)
+    assert int.from_bytes(sha(sha(candidate)),'little')<=int.from_bytes(share_target,'little')
+peer.send(0x1c,struct.pack('<IIIQ',7,1,2,2),channel=True)
+result=peer.finish()
+assert result[:5]==['1','2','0','1','0'],result
+print('PSRAM SV2 session: >64 KiB multi-chunk Noise job frame and independent share verification passed')

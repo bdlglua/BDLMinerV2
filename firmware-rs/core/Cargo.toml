@@ -11,7 +11,6 @@ publish.workspace = true
 default = ["sv2-noise"]
 sv2-noise = ["dep:secp256k1", "dep:chacha20poly1305"]
 asic = []
-psram = []  # Enable when PSRAM is available on the hardware
 
 [dependencies]
 serde_json = { workspace = true }

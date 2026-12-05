@@ -3,7 +3,9 @@
 
 use bdlminer_core::sha256::sha256d;
 use bdlminer_core::stratum::Share;
-use bdlminer_core::sv2_protocol::{Event, Frame, Protocol};
+use bdlminer_core::sv2_protocol::{
+    Event, Frame, Protocol, MAX_JOB_MEMORY, MAX_PAYLOAD, PSRAM_MAX_JOB_MEMORY, PSRAM_MAX_PAYLOAD,
+};
 use bdlminer_core::work::{self, Work};
 
 fn u(v: &mut Vec<u8>, x: u32, size: usize) {
@@ -345,6 +347,63 @@ fn version_rolling_requirements() {
     assert!(fixed.handle(&channel()) == Event::Opened && fixed.handle(&fjob(1)) == Event::None);
     assert!(fixed.handle(&previous(1)) == Event::Job && fixed.job().version_mask == 0);
     assert_eq!(fixed.handle(&job(2, true, 1800000000, true)), Event::Error);
+}
+
+fn large_job(id: u32, coinb2_len: usize) -> Frame {
+    let mut v = vec![];
+    u(&mut v, 11, 4);
+    u(&mut v, id, 4);
+    v.push(0); // future job
+    u(&mut v, 0x20000000, 4);
+    v.push(0);
+    v.push(0);
+    u(&mut v, 4, 2);
+    v.extend_from_slice(&[1, 0, 0, 0]);
+    u(&mut v, coinb2_len as u32, 2);
+    v.resize(v.len() + coinb2_len, 0xab);
+    Frame::new(0x8000, 0x1f, v)
+}
+
+#[test]
+fn psram_expands_sv2_frame_and_job_limits() {
+    // Non-PSRAM keeps the 16 KiB frame / 32 KiB cumulative job limits.
+    let mut std_proto = opened();
+    assert_eq!(std_proto.max_payload(), MAX_PAYLOAD);
+    assert_eq!(std_proto.max_job_memory(), MAX_JOB_MEMORY);
+    assert_eq!(std_proto.handle(&large_job(1, 17_000)), Event::Error);
+
+    let mut std_cum = opened();
+    assert_eq!(std_cum.handle(&large_job(1, 16_000)), Event::None);
+    assert_eq!(std_cum.handle(&large_job(2, 16_000)), Event::None);
+    assert_eq!(std_cum.handle(&large_job(3, 1_000)), Event::Error);
+
+    // PSRAM accepts large P2Pool v2 coinbases (>34 KB for 1,000+ miners) and >64 KiB frames.
+    let mut psram = Protocol::with_psram(true);
+    assert_eq!(psram.max_payload(), PSRAM_MAX_PAYLOAD);
+    assert_eq!(psram.max_job_memory(), PSRAM_MAX_JOB_MEMORY);
+    assert_eq!(psram.handle(&success(0)), Event::Setup);
+    assert_eq!(psram.handle(&channel()), Event::Opened);
+    assert_eq!(psram.handle(&large_job(10, 35_000)), Event::None);
+    assert_eq!(psram.handle(&large_job(11, 65_000)), Event::None);
+    assert_eq!(psram.handle(&previous(11)), Event::Job);
+    assert_eq!(psram.job().coinb2.len(), 65_000);
+    let w = work::build(psram.job(), 1);
+    let s = share(&w, 123);
+    assert!(psram.submit(&s).is_some());
+
+    // Cumulative PSRAM budget is still bounded.
+    let mut bounded = Protocol::with_psram(true);
+    assert_eq!(bounded.handle(&success(0)), Event::Setup);
+    assert_eq!(bounded.handle(&channel()), Event::Opened);
+    for id in 0..4 {
+        assert_eq!(bounded.handle(&large_job(id, 65_000)), Event::None);
+    }
+    assert_eq!(bounded.handle(&large_job(5, 3_000)), Event::Error);
+
+    // SV2 spec 3.4.1: unknown extension types (non-zero lower 15 bits) are ignored.
+    assert_eq!(psram.handle(&Frame::new(0x4c54, 0x01, vec![0; 16])), Event::None);
+    assert_eq!(psram.handle(&Frame::new(0x8000 | 0x5052, 0x02, vec![0; 200_000])), Event::None);
+    assert!(psram.opened() && psram.has_job());
 }
 
 #[cfg(feature = "sv2-noise")]

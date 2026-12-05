@@ -236,10 +236,11 @@ int main() {
     stopAtGuard=true;settings.miningCoin=1;onBackup=false;settings.poolHost="public-pool.io";
     attemptedHosts.clear();try{netTask(nullptr);}catch(const EndNetworkTest&){}
     assert(attemptedHosts.empty() && status=="Choose a pool for the selected cryptocurrency");
-    settings.poolHost="bch.example.org";settings.poolProtocol=1;
-    try{netTask(nullptr);}catch(const EndNetworkTest&){}assert(attemptedHosts.empty() && status=="This cryptocurrency requires Stratum V1");
+    settings.poolHost="bch.example.org";settings.poolProtocol=1;scriptedWork=true;
+    attemptedHosts.clear();try{netTask(nullptr);}catch(const EndNetworkTest&){}
+    assert((attemptedHosts == std::vector<std::string>{"bch.example.org","bch.example.org","bch.example.org","bch.example.org"}));
     settings.poolProtocol=0;onBackup=true;settings.backupHost="solo.ckpool.org";
-    try{netTask(nullptr);}catch(const EndNetworkTest&){}assert(attemptedHosts.empty());
+    attemptedHosts.clear();try{netTask(nullptr);}catch(const EndNetworkTest&){}assert(attemptedHosts.empty());
     puts("Production Stratum session: partial writes, deferred early jobs, refused authorization, explicit NerdMinerV2/native identities without refusal replacement, no-work timeout, V1/V2 failover and backup isolation passed");
 }
 '''
@@ -247,9 +248,8 @@ with tempfile.TemporaryDirectory(prefix='bdl-session-') as temp:
     cpp = Path(temp) / 'test.cpp'
     exe = Path(temp) / 'test'
     cpp.write_text(prefix + send + session + network_task + tests)
-    subprocess.run(['timeout', '180', str(exe)], check=False)
     subprocess.run(['g++', '-std=c++17', '-O2', '-Wall', '-Isrc',
                     '-I.pio/libdeps/esp32-headless/ArduinoJson/src', str(cpp),
                     'src/core/stratum.cpp', 'src/core/work.cpp', 'src/core/sha256.cpp',
                     '-o', str(exe)], cwd=root, check=True)
-    subprocess.run([str(exe)], check=True)
+    subprocess.run([str(exe)], timeout=60, check=True)

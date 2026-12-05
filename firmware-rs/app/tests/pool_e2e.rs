@@ -14,7 +14,7 @@ use bdlminer_app::pool::{self, Endpoint, PoolConfig, PoolState};
 use bdlminer_app::std_platform::{os_random, SystemClock, TcpNetwork};
 use bdlminer_core::coin::Coin;
 use bdlminer_core::sha256::sha256d;
-use bdlminer_core::sv2_noise::responder;
+use bdlminer_core::sv2_noise::{responder, MAX_RECORD};
 use bdlminer_core::work::{self, from_hex_array, to_hex};
 use serde_json::{json, Value};
 
@@ -33,6 +33,7 @@ fn config(port: u16, protocol: u8, authority: &str) -> PoolConfig {
         native_agent: "BDLMinerV2/test".into(),
         rotate_hours: 0,
         asic: false,
+        psram: false,
         hardware: "ESP32".into(),
         firmware: "test".into(),
     }
@@ -42,7 +43,7 @@ fn config(port: u16, protocol: u8, authority: &str) -> PoolConfig {
 fn mine(cfg: PoolConfig, accepted_wanted: u32) -> Arc<Miner> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::default());
     let storage: Arc<Mutex<dyn Storage>> = Arc::new(Mutex::new(MemoryStorage::default()));
-    let miner = Miner::new(Coin::Btc, clock.clone(), storage, |l| eprintln!("{l}"));
+    let miner = Miner::new(cfg.coin, clock.clone(), storage, |l| eprintln!("{l}"));
     miner.load_stats();
     let engine = miner.register_engine("sw").unwrap();
     let state = PoolState::new(|l| eprintln!("{l}"));
@@ -161,11 +162,13 @@ impl Sv2Server {
     }
     fn send(&mut self, extension: u16, kind: u8, payload: &[u8]) {
         let n = payload.len();
-        let header = [extension as u8, (extension >> 8) as u8, kind, n as u8, (n >> 8) as u8, 0];
+        let header = [extension as u8, (extension >> 8) as u8, kind, n as u8, (n >> 8) as u8, (n >> 16) as u8];
         let h = self.pool.encrypt(&header);
-        let p = self.pool.encrypt(payload);
         self.stream.write_all(&h).unwrap();
-        self.stream.write_all(&p).unwrap();
+        for chunk in payload.chunks(MAX_RECORD) {
+            let p = self.pool.encrypt(chunk);
+            self.stream.write_all(&p).unwrap();
+        }
     }
 }
 
@@ -259,4 +262,102 @@ fn stratum_v2_noise_pool() {
     let miner = mine(config(port, 1, &key), 3);
     assert!(miner.stats().accepted >= 3 && miner.stats().rejected == 0);
     assert!(verified.load(Ordering::Relaxed) >= 3);
+}
+
+#[test]
+fn stratum_v2_noise_psram_large_bch_coinbase() {
+    use secp256k1::{Keypair, SecretKey};
+    let authority = Keypair::from_secret_key(&SecretKey::from_secret_bytes([8; 32]).unwrap());
+    let key = to_hex(&authority.x_only_public_key().0.to_byte_array());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let verified = Arc::new(AtomicU32::new(0));
+    let server_verified = verified.clone();
+    // >65519 bytes total frame so Noise payload chunking and PSRAM limits are both exercised.
+    let coinb1_tail = vec![0x11u8; 8_000];
+    let coinb2 = vec![0x22u8; 62_000];
+    let (coinb1_tail_s, coinb2_s) = (coinb1_tail.clone(), coinb2.clone());
+    thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut hello = [0u8; 64];
+        stream.read_exact(&mut hello).unwrap();
+        let server = SecretKey::from_secret_bytes([9; 32]).unwrap();
+        let (response, pool) =
+            responder::respond(&hello, server, &authority, 1_700_000_000, 2_100_000_000, &mut os_random);
+        stream.write_all(&response).unwrap();
+        let mut s = Sv2Server { stream, pool };
+        let (kind, _) = s.read_frame();
+        assert_eq!(kind, 0);
+        let mut ok = vec![];
+        le(&mut ok, 2, 2);
+        le(&mut ok, 0, 4);
+        s.send(0, 0x01, &ok);
+        let (kind, _) = s.read_frame();
+        assert_eq!(kind, 0x13);
+        let mut target = [0xffu8; 32];
+        target[28..].copy_from_slice(&10000u32.to_le_bytes());
+        let mut channel = vec![];
+        le(&mut channel, 1, 4);
+        le(&mut channel, 7, 4);
+        channel.extend_from_slice(&target);
+        le(&mut channel, 8, 2);
+        channel.extend_from_slice(&[2, 0xaa, 0xbb]);
+        le(&mut channel, 11, 4);
+        s.send(0, 0x14, &channel);
+        let mut coinb1 = vec![1, 0, 0, 0];
+        coinb1.extend_from_slice(&coinb1_tail_s);
+        let mut job = vec![];
+        le(&mut job, 7, 4);
+        le(&mut job, 1, 4);
+        job.push(0);
+        le(&mut job, 0x20000000, 4);
+        job.extend_from_slice(&[0, 0]);
+        le(&mut job, coinb1.len() as u32, 2);
+        job.extend_from_slice(&coinb1);
+        le(&mut job, coinb2_s.len() as u32, 2);
+        job.extend_from_slice(&coinb2_s);
+        assert!(job.len() > MAX_RECORD);
+        s.send(0x8000, 0x1f, &job);
+        // Unknown extension frame (even > standard limit) must be ignored without breaking Noise sync.
+        s.send(0x4c54, 0x01, &vec![0x5a; 20_000]);
+        s.send(0x8000 | 0x5052, 0x02, &[]);
+        let prev = [0x33u8; 32];
+        let ntime = 1_800_000_000u32;
+        let mut prevhash = vec![];
+        le(&mut prevhash, 7, 4);
+        le(&mut prevhash, 1, 4);
+        prevhash.extend_from_slice(&prev);
+        le(&mut prevhash, ntime, 4);
+        le(&mut prevhash, 0x1d00ffff, 4);
+        s.send(0x8000, 0x20, &prevhash);
+        loop {
+            let (kind, submit) = s.read_frame();
+            assert_eq!(kind, 0x1b);
+            let word = |i: usize| u32::from_le_bytes(submit[4 * i..4 * i + 4].try_into().unwrap());
+            let (sequence, nonce, time, version) = (word(1), word(3), word(4), word(5));
+            let extranonce = &submit[25..33];
+            let coinbase = [&coinb1[..], &[0xaa, 0xbb], extranonce, &coinb2_s[..]].concat();
+            let mut header = [0u8; 80];
+            header[..4].copy_from_slice(&version.to_le_bytes());
+            header[4..36].copy_from_slice(&prev);
+            header[36..68].copy_from_slice(&sha256d(&coinbase));
+            header[68..72].copy_from_slice(&time.to_le_bytes());
+            header[72..76].copy_from_slice(&0x1d00ffffu32.to_le_bytes());
+            header[76..].copy_from_slice(&nonce.to_le_bytes());
+            assert!(work::meets_target(&sha256d(&header), &target), "share above target");
+            server_verified.fetch_add(1, Ordering::Relaxed);
+            let mut ack = vec![];
+            for x in [7, sequence, 1, 0, 0] {
+                le(&mut ack, x, 4);
+            }
+            s.send(0x8000, 0x1c, &ack);
+        }
+    });
+    let mut cfg = config(port, 1, &key);
+    cfg.coin = Coin::Bch;
+    cfg.user = "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a.rig".into();
+    cfg.psram = true;
+    let miner = mine(cfg, 2);
+    assert!(miner.stats().accepted >= 2 && miner.stats().rejected == 0);
+    assert!(verified.load(Ordering::Relaxed) >= 2);
 }

@@ -70,7 +70,9 @@ int main() {
         JsonDocument request;request["coin"]=id;request["pool"]="custom.coin.example";request["addr"]="account.worker";request["proto"]=0;
         assert(!settingsError(request.as<JsonObjectConst>()));Settings staged=settings;settingsApply(staged,request.as<JsonObjectConst>());
         assert(staged.miningCoin==id && !settingsCompare(staged,settings).live);
-        request["proto"]=1;assert(settingsError(request.as<JsonObjectConst>()));request["proto"]=0;
+        request["proto"]=1;assert(settingsError(request.as<JsonObjectConst>()));
+        request["sv2key"]="9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72";assert(!settingsError(request.as<JsonObjectConst>()));
+        request["proto"]=0;request.remove("sv2key");
         request["pool2"]="public-pool.io";assert(settingsError(request.as<JsonObjectConst>()));
     }
     assert(!coin::addressCompatible(coin::XEC,"bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"));
@@ -92,10 +94,18 @@ int main() {
         settingsApply(staged, change.as<JsonObjectConst>());
         assert(staged.miningCoin == coin::BCH && !settingsCompare(staged, settings).live);
         settingsCopyLive(settings, staged); assert(settings.miningCoin == coin::BTC);
+        const char *authority = "9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72";
+        JsonDocument bchSv2;
+        assert(!deserializeJson(bchSv2, R"({"coin":1,"pool":"bch.example.org","addr":"bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a","proto":1})"));
+        bchSv2["sv2key"] = authority;
+        assert(!settingsError(bchSv2.as<JsonObjectConst>()));
+        JsonDocument bchSv2Url;
+        assert(!deserializeJson(bchSv2Url, R"({"coin":1,"pool":"stratum2+tcp://bch.example.org:3333/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72","addr":"bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"})"));
+        assert(!settingsError(bchSv2Url.as<JsonObjectConst>()));
         for (const char *raw : {R"({"coin":6})", R"({"coin":"BCH"})", R"({"coin":1})",
             R"({"coin":1,"pool":"public-pool.io"})",
             R"({"coin":1,"pool":"bch.example.org","proto":1})",
-            R"({"coin":1,"pool":"stratum2+tcp://bch.example.org:3333/key"})",
+            R"({"coin":1,"pool":"stratum2+tcp://bch.example.org:3333/badkey"})",
             R"({"coin":1,"pool":"bch.example.org","pool2":"solo.ckpool.org"})",
             R"({"coin":1,"pool":"bch.example.org","addr":"bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh"})",
             R"({"coin":0,"addr":"bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"})"}) {

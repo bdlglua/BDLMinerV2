@@ -100,6 +100,9 @@ pub trait SystemInfo: Send + Sync {
     fn ota_supported(&self) -> bool {
         false
     }
+    fn psram(&self) -> bool {
+        false
+    }
     fn boot_reason(&self) -> String {
         "unknown".into()
     }

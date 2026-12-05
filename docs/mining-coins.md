@@ -7,14 +7,14 @@ preserved; older records without a coin field default to BTC.
 | --- | --- | --- |
 | Bitcoin (BTC) | Stratum V1 or native V2 | Bitcoin Base58Check, Bech32/Bech32m |
 | Bitcoin Cash (BCH) | Stratum V1 or native V2 | `bitcoincash:` CashAddr (prefix optional), legacy Base58Check |
-| Bitcoin SV (BSV) | Stratum V1 | Legacy Base58Check, according to the pool's payout policy |
-| eCash (XEC) | Stratum V1 | `ecash:` CashAddr (prefix optional), legacy Base58Check |
-| DigiByte SHA-256d (DGB) | Stratum V1, SHA-256d port only | DigiByte Base58Check, `dgb1` Bech32/Bech32m |
-| Peercoin (PPC), proof of work | Stratum V1 | Peercoin Base58Check (`P`/`p`), `pc1` Bech32/Bech32m |
+| Bitcoin SV (BSV) | Stratum V1 or native V2 | Legacy Base58Check, according to the pool's payout policy |
+| eCash (XEC) | Stratum V1 or native V2 | `ecash:` CashAddr (prefix optional), legacy Base58Check |
+| DigiByte SHA-256d (DGB) | Stratum V1 or native V2, SHA-256d port only | DigiByte Base58Check, `dgb1` Bech32/Bech32m |
+| Peercoin (PPC), proof of work | Stratum V1 or native V2 | Peercoin Base58Check (`P`/`p`), `pc1` Bech32/Bech32m |
 
-**Stratum V2 support for BCH**: BDLMiner v2.6.7+ supports native Stratum V2 for Bitcoin Cash, including compatibility with P2Pool v2's large coinbase transactions. The implementation handles the extended channel protocol with proper frame parsing, job validation, and share submission. Other SHA-256d chains (BSV, XEC, DGB, PPC) remain on Stratum V1 due to differences in their consensus rules, job structures, or header formats that are not yet verified for SV2 compatibility.
+**Stratum V2 support across SHA-256d profiles**: All six SHA-256d profiles can select Stratum V1 or native Stratum V2 (Noise NX + extended channels). Because Stratum V2 carries the same SHA-256d job fields (`version`, `prevHash`, `coinb1`/`coinb2`, `branches`, `ntime`, `nbits`), the pool remains responsible for constructing chain-specific coinbase rules and block templates; DigiByte algorithm bits are verified on both Stratum V1 and Stratum V2.
 
-**Stratum V2 memory limits**: Boards with PSRAM use the full Stratum V2 limits (16384 bytes per frame, 32768 bytes cumulative for pending jobs). Boards without PSRAM use reduced limits (8192 bytes per frame, 16384 bytes cumulative) to avoid fragmenting internal RAM used by WiFi, lwIP and DMA stacks. The firmware automatically detects PSRAM availability at startup and adjusts the limits accordingly.
+**Stratum V2 memory limits**: Boards without PSRAM use `16,384` bytes per SV2 frame and `32,768` bytes cumulative across pending jobs to protect internal RAM used by WiFi, lwIP and DMA stacks. Boards with PSRAM detected at startup raise these limits to `131,072` bytes per frame (chunked across <=65,519-byte Noise records) and `262,144` bytes cumulative across pending jobs, supporting larger P2Pool v2 coinbases.
 
 Account-based pools remain supported. The payout/username field is not required
 to be a wallet address when the pool asks for an account name.
@@ -23,9 +23,10 @@ to be a wallet address when the pool asks for an account name.
    The first-setup portal uses IDs `0` BTC, `1` BCH, `2` BSV, `3` XEC, `4` DGB and `5` PPC.
 2. Enter that coin's **pool host and port**, and its **payout address or pool
    account**. Follow the pool's worker suffix, password and address-prefix rules.
-3. Non-BTC profiles select **Stratum V1**. Any backup must serve the same coin;
-   clear an incompatible backup before saving. For DGB, select **SHA-256d** on
-   the pool, not its Scrypt, Skein, Qubit or Odocrypt service.
+3. Choose **Stratum V1** or **Stratum V2 (Noise)** (with the pool's authority key
+   for V2). Any backup must serve the same coin; clear an incompatible backup before
+   saving. For DGB, select **SHA-256d** on the pool, not its Scrypt, Skein, Qubit or
+   Odocrypt service.
 4. **Save and restart**. Check the coin, authorization, job height/difficulty,
    pool diagnostics and accepted shares in both the local and pool dashboards.
 

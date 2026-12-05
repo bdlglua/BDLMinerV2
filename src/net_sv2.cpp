@@ -7,6 +7,9 @@
 #include "settings.h"
 #include "tls.h"
 #include <esp_system.h>
+#ifdef ESP_PLATFORM
+#include <esp_heap_caps.h>
+#endif
 #include <algorithm>
 #include <ctime>
 #include <memory>
@@ -34,19 +37,38 @@ bool readAll(WiFiClient &client, uint8_t *data, size_t length) {
 }
 // Incremental frame reception keeps share submission and pool acknowledgments
 // moving even when a peer splits a frame over many TCP packets.
+constexpr size_t kMaxRecord = 65519;
+
+bool boardHasPsram() {
+#ifdef ESP_PLATFORM
+    return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+#elif defined(TEST_SV2_PSRAM)
+    return true;
+#else
+    return false;
+#endif
+}
+
 class Transport {
 public:
     Noise noise;
     uint32_t lastRx = millis();
+    explicit Transport(size_t maxPayload = kMaxPayload) : maxPayload_(maxPayload) {}
     bool send(WiFiClient &client, const Frame &frame) {
-        if (frame.payload.empty() || frame.payload.size() > kMaxPayload) return false;
+        if (frame.payload.empty() || frame.payload.size() > maxPayload_) return false;
+        size_t n = frame.payload.size();
         uint8_t header[6] = {uint8_t(frame.extension), uint8_t(frame.extension >> 8), frame.type,
-                            uint8_t(frame.payload.size()), uint8_t(frame.payload.size() >> 8), 0};
+                             uint8_t(n), uint8_t(n >> 8), uint8_t(n >> 16)};
         uint8_t encrypted[22];
         if (!noise.encrypt(header, 6, encrypted) || !writeAll(client, encrypted, 22)) return false;
-        std::vector<uint8_t> payload(frame.payload.size() + 16);
-        return noise.encrypt(frame.payload.data(), frame.payload.size(), payload.data()) &&
-               writeAll(client, payload.data(), payload.size());
+        for (size_t off = 0; off < n; ) {
+            size_t chunk = std::min(n - off, kMaxRecord);
+            std::vector<uint8_t> payload(chunk + 16);
+            if (!noise.encrypt(frame.payload.data() + off, chunk, payload.data()) ||
+                !writeAll(client, payload.data(), payload.size())) return false;
+            off += chunk;
+        }
+        return true;
     }
     int poll(WiFiClient &client, Frame &out) {
         if (started_ && millis() - frameStart_ > 30000) return -1;
@@ -62,21 +84,42 @@ public:
             if (!noise.decrypt(buffer_.data(), 22, header)) return -1;
             extension_ = uint16_t(header[0]) | uint16_t(header[1]) << 8; type_ = header[2];
             size_t length = uint32_t(header[3]) | uint32_t(header[4]) << 8 | uint32_t(header[5]) << 16;
-            if (length > kMaxPayload || (extension_ & 0x7fff)) return -1;
+            discard_ = (extension_ & 0x7fff) != 0;
+            if (!discard_ && length > maxPayload_) return -1;
             got_ = 0;
-            if (!length) { out = {extension_, type_, {}}; reset(); return 1; }
-            buffer_.resize(length + 16); payload_ = true; return 0;
+            if (!length) {
+                if (discard_) { reset(); return 0; }
+                out = {extension_, type_, {}}; reset(); return 1;
+            }
+            remaining_ = length;
+            payloadBuffer_.clear();
+            if (!discard_) payloadBuffer_.reserve(remaining_);
+            chunkLen_ = std::min(remaining_, kMaxRecord);
+            buffer_.resize(chunkLen_ + 16); payload_ = true; return 0;
         }
         if (!noise.decrypt(buffer_.data(), buffer_.size(), buffer_.data())) return -1;
-        buffer_.resize(buffer_.size() - 16);
-        out.extension = extension_; out.type = type_; out.payload = std::move(buffer_);
-        reset(); return 1;
+        if (!discard_) payloadBuffer_.insert(payloadBuffer_.end(), buffer_.begin(), buffer_.begin() + chunkLen_);
+        remaining_ -= chunkLen_;
+        if (!remaining_) {
+            if (discard_) { reset(); return 0; }
+            out.extension = extension_; out.type = type_; out.payload = std::move(payloadBuffer_);
+            reset(); return 1;
+        }
+        chunkLen_ = std::min(remaining_, kMaxRecord);
+        buffer_.resize(chunkLen_ + 16); got_ = 0;
+        return 0;
     }
 private:
+    size_t maxPayload_ = kMaxPayload;
     std::vector<uint8_t> buffer_ = std::vector<uint8_t>(22);
-    size_t got_ = 0; bool payload_ = false, started_ = false; uint32_t frameStart_ = 0;
+    std::vector<uint8_t> payloadBuffer_;
+    size_t got_ = 0, remaining_ = 0, chunkLen_ = 0; bool payload_ = false, started_ = false, discard_ = false; uint32_t frameStart_ = 0;
     uint16_t extension_ = 0; uint8_t type_ = 0;
-    void reset() { buffer_.assign(22, 0); got_ = 0; payload_ = started_ = false; }
+    void reset() {
+        buffer_.assign(22, 0);
+        payloadBuffer_.clear(); payloadBuffer_.shrink_to_fit();
+        got_ = remaining_ = chunkLen_ = 0; payload_ = started_ = discard_ = false;
+    }
 };
 }
 
@@ -88,8 +131,9 @@ SessionResult session(WiFiClient &client, uint32_t maxMs, const char *identity,
     if (!authorityKey(configured.c_str(), authority)) { status("SV2 authority key missing/invalid"); return result; }
     time_t now = time(nullptr);
     if (now < 1700000000) { status("SV2 waiting for synchronized time"); return result; }
-    auto transport = std::unique_ptr<Transport>(new (std::nothrow) Transport);
-    auto protocol = std::unique_ptr<Protocol>(new (std::nothrow) Protocol);
+    const bool psram = boardHasPsram();
+    auto transport = std::unique_ptr<Transport>(new (std::nothrow) Transport(psram ? kPsramMaxPayload : kMaxPayload));
+    auto protocol = std::unique_ptr<Protocol>(new (std::nothrow) Protocol(psram));
     if (!transport || !protocol) { status("SV2 allocation failed"); return result; }
     uint8_t hello[64], response[234];
     status("SV2 encrypted handshake");
@@ -141,12 +185,17 @@ SessionResult session(WiFiClient &client, uint32_t maxMs, const char *identity,
                 minerPoolDifficulty(protocol->difficulty());
             }
             if (event == Event::Job || (event == Event::Target && protocol->hasJob())) {
+                if (!coin::jobCompatible(settings.miningCoin, protocol->job().version, protocol->job().versionMask)) {
+                    status("DGB requires a SHA-256d pool");
+                    result.hasWork = false;
+                    return result;
+                }
                 result.hasWork = true;
                 minerPoolDifficulty(protocol->job().difficulty);
                 minerPublishJob(protocol->job(), protocol->job().clean);
                 static uint32_t loggedHeight = 0;
-                if (protocol->job().clean && protocol->job().blockHeight() != loggedHeight) {
-                    loggedHeight = protocol->job().blockHeight();
+                if (protocol->job().clean && protocol->job().blockHeight(settings.miningCoin) != loggedHeight) {
+                    loggedHeight = protocol->job().blockHeight(settings.miningCoin);
                     logf("[pool] SV2 new block %u, job %s diff=%g\n", loggedHeight, protocol->job().id.c_str(),
                          protocol->job().difficulty);
                 }

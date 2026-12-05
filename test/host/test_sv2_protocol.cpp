@@ -204,5 +204,44 @@ int main(int argc, char **) {
         assert(fixed.handle(previous(1))==Event::Job && fixed.job().versionMask==0);
         assert(fixed.handle(job(2,true,1800000000,true))==Event::Error); // honor server's fixed-version constraint
     }
-    puts("SV2 protocol: exact wire layout, extended jobs, unique extranonces, clean/non-clean jobs, exact targets, batched acknowledgments, duplicate rejection and all truncated frames passed");
+    auto largeJob = [](uint32_t id, size_t coinb2Len) {
+        Frame f(0x8000, 0x1f); auto &v = f.payload;
+        u(v, 11); u(v, id); v.push_back(0);
+        u(v, 0x20000000); v.push_back(0); v.push_back(0);
+        u(v, 4, 2); v.insert(v.end(), {1, 0, 0, 0});
+        u(v, uint32_t(coinb2Len), 2); v.insert(v.end(), coinb2Len, 0xab);
+        return f;
+    };
+    {
+        sv2::Protocol stdProto;
+        assert(stdProto.maxPayload() == sv2::kMaxPayload && stdProto.maxJobMemory() == sv2::kMaxJobMemory);
+        assert(stdProto.handle(success()) == Event::Setup && stdProto.handle(channel()) == Event::Opened);
+        assert(stdProto.handle(largeJob(1, 17000)) == Event::Error);
+
+        sv2::Protocol stdCum;
+        assert(stdCum.handle(success()) == Event::Setup && stdCum.handle(channel()) == Event::Opened);
+        assert(stdCum.handle(largeJob(1, 16000)) == Event::None);
+        assert(stdCum.handle(largeJob(2, 16000)) == Event::None);
+        assert(stdCum.handle(largeJob(3, 1000)) == Event::Error);
+
+        sv2::Protocol psram(true);
+        assert(psram.maxPayload() == sv2::kPsramMaxPayload && psram.maxJobMemory() == sv2::kPsramMaxJobMemory);
+        assert(psram.handle(success()) == Event::Setup && psram.handle(channel()) == Event::Opened);
+        assert(psram.handle(largeJob(10, 35000)) == Event::None);
+        assert(psram.handle(largeJob(11, 65000)) == Event::None);
+        assert(psram.handle(previous(11)) == Event::Job && psram.job().coinb2.size() == 65000);
+        work::Work lw; work::build(psram.job(), 1, lw);
+        assert(!psram.submit(share(lw)).payload.empty());
+
+        sv2::Protocol bounded(true);
+        assert(bounded.handle(success()) == Event::Setup && bounded.handle(channel()) == Event::Opened);
+        for (uint32_t id = 0; id < 4; ++id) assert(bounded.handle(largeJob(id, 65000)) == Event::None);
+        assert(bounded.handle(largeJob(5, 3000)) == Event::Error);
+
+        // SV2 spec 3.4.1: unknown extension types (non-zero lower 15 bits) are ignored.
+        assert(psram.handle(Frame(0x4c54, 0x01, std::vector<uint8_t>(16, 0))) == Event::None);
+        assert(psram.handle(Frame(0x8000 | 0x5052, 0x02, std::vector<uint8_t>(200000, 0))) == Event::None);
+        assert(psram.opened() && psram.hasJob());
+    }
+    puts("SV2 protocol: exact wire layout, extended jobs, unique extranonces, clean/non-clean jobs, exact targets, batched acknowledgments, duplicate rejection, PSRAM limits and all truncated frames passed");
 }

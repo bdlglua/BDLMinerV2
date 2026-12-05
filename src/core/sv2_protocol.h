@@ -4,21 +4,12 @@
 #include <array>
 
 namespace sv2 {
-// Limits for Stratum V2: 16384 bytes per frame is the spec maximum.
-// PSRAM boards can use the full limit; non-PSRAM boards need to stay below 8192
-// to avoid fragmenting internal RAM (WiFi, lwIP, DMA stacks).
 constexpr size_t kMaxPayload = 16384;
-
-// PSRAM detection: platform-specific implementation.
-// ESP32: uses heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0
-// Other platforms: returns false (fallback to non-PSRAM limits)
-inline bool hasPSRAM() {
-#ifdef CONFIG_ESP32_HAS_PSRAM
-    return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
-#else
-    return false;
-#endif
-}
+constexpr size_t kMaxJobMemory = 32768;
+// Boards with external PSRAM can buffer larger P2Pool v2 coinbases (up to the
+// U16 coinbase prefix/suffix fields of NewExtendedMiningJob).
+constexpr size_t kPsramMaxPayload = 131072;
+constexpr size_t kPsramMaxJobMemory = 262144;
 struct Frame {
     uint16_t extension; uint8_t type; std::vector<uint8_t> payload;
     Frame(uint16_t ext = 0, uint8_t message = 0, std::vector<uint8_t> data = {})
@@ -36,6 +27,9 @@ constexpr bool kRequireVersionRolling = false;
 
 class Protocol {
 public:
+    explicit Protocol(bool psram = false);
+    size_t maxPayload() const { return maxPayload_; }
+    size_t maxJobMemory() const { return maxJobMemory_; }
     Frame setup(const char *host, uint16_t port, const char *agent, const char *firmware,
                 bool requireVersionRolling = kRequireVersionRolling);
     Frame open(const char *user, float hashrate);
@@ -71,6 +65,8 @@ private:
     uint8_t state_ = 0;
     work::Job current_;
     std::string error_;
+    size_t maxPayload_ = kMaxPayload;
+    size_t maxJobMemory_ = kMaxJobMemory;
     Event fail(const char *message);
     Event failVersionRolling();
     void activate(Slot &slot, uint32_t ntime, bool clean);

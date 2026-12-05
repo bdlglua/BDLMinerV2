@@ -530,7 +530,12 @@ fn peercoin() {
     assert!(!address::parse("1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu", Coin::Ppc).valid());
     assert!(Coin::Ppc.pool_compatible("stratum+tcp://peermining.org:3333"));
     assert!(!Coin::Btc.pool_compatible("peermining.org"));
-    assert!(Coin::Ppc.pool_error("peermining.org", 1).is_some());
+    for coin in Coin::ALL {
+        assert!(coin.pool_error("custom.pool.example", 0).is_none());
+        assert!(coin.pool_error("custom.pool.example", 1).is_none());
+    }
+    assert!(Coin::Ppc.pool_error("peermining.org", 1).is_none());
+    assert!(Coin::Bch.pool_error("public-pool.io", 1).is_some());
     assert!(Coin::Ppc.halving_interval() == 0 && !Coin::Ppc.bitcoin_data());
 
     // Official genesis: legacy timestamped coinbase, standard 80-byte header.

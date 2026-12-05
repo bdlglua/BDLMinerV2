@@ -4,11 +4,10 @@
 #include <cstdlib>
 #include <cstring>
 
-#ifdef CONFIG_ESP32_HAS_PSRAM
-#include <esp_heap_caps.h>
-#endif
-
 namespace sv2 {
+Protocol::Protocol(bool psram)
+    : maxPayload_(psram ? kPsramMaxPayload : kMaxPayload),
+      maxJobMemory_(psram ? kPsramMaxJobMemory : kMaxJobMemory) {}
 namespace {
 struct Reader {
     const std::vector<uint8_t> &b; size_t p = 0; bool ok = true;
@@ -121,9 +120,8 @@ Frame Protocol::submit(const stratum::Share &s) {
 }
 Event Protocol::handle(const Frame &f) {
     acknowledged_ = 0;
-    // Adjust max payload based on PSRAM availability to avoid internal RAM fragmentation.
-    size_t limit = hasPSRAM() ? kMaxPayload : 8192;
-    if ((f.extension & 0x7fff) || f.payload.size() > limit) return fail("Unsupported SV2 frame");
+    if (f.extension & 0x7fff) return Event::None; // SV2 spec 3.4.1: ignore unknown extensions
+    if (f.payload.size() > maxPayload_) return fail("Unsupported SV2 frame");
     Reader r{f.payload};
     if (f.type == 0x02) {
         uint32_t unsupported = r.number(4); error_ = r.text();
@@ -178,9 +176,7 @@ Event Protocol::handle(const Frame &f) {
             if (old.id == id) return fail("Duplicate SV2 job identifier");
             if (&old != &jobs_[index]) bytes += old.job.coinb1.size() + old.job.coinb2.size();
         }
-        // Cumulative job memory limit: 32768 for PSRAM boards, 16384 for non-PSRAM.
-        size_t jobLimit = hasPSRAM() ? 32768 : 16384;
-        if (bytes > jobLimit) return fail("SV2 pending job memory limit exceeded");
+        if (bytes > maxJobMemory_) return fail("SV2 pending job memory limit exceeded");
         auto &dest = jobs_[index]; dest = std::move(slot);
         if (!dest.future) { activate(dest, time, false); return Event::Job; }
         return Event::None;

@@ -4,20 +4,13 @@ use crate::stratum::{RejectReason, Share, ShareAck};
 use crate::work::{self, Job};
 
 pub const MAX_PAYLOAD: usize = 16384;
+pub const MAX_JOB_MEMORY: usize = 32768;
+/// Boards with external PSRAM can buffer larger P2Pool v2 coinbases (up to the
+/// U16 coinbase prefix/suffix fields of NewExtendedMiningJob).
+pub const PSRAM_MAX_PAYLOAD: usize = 131_072;
+pub const PSRAM_MAX_JOB_MEMORY: usize = 262_144;
 const MAX_PENDING: usize = 32;
 const JOB_SLOTS: usize = 8;
-
-// PSRAM detection: uses the same allocator check as C++.
-// On ESP32/ESP32-S3, the caller should provide the PSRAM status.
-// Default to false for non-ESP platforms or when unknown.
-#[cfg(feature = "psram")]
-const HAS_PSRAM: bool = true;
-#[cfg(not(feature = "psram"))]
-const HAS_PSRAM: bool = false;
-
-fn has_psram() -> bool {
-    HAS_PSRAM
-}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Frame {
@@ -115,7 +108,7 @@ struct Slot {
     job: Job,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Protocol {
     jobs: [Slot; JOB_SLOTS],
     order: u32,
@@ -138,11 +131,57 @@ pub struct Protocol {
     state: u8,
     current: Job,
     error: String,
+    max_payload: usize,
+    max_job_memory: usize,
+}
+
+impl Default for Protocol {
+    fn default() -> Self {
+        Protocol {
+            jobs: Default::default(),
+            order: 0,
+            pending: Vec::new(),
+            acknowledgments: Vec::new(),
+            sequence: 0,
+            channel: 0,
+            group: 0,
+            target: [0; 32],
+            previous: [0; 32],
+            ntime: 0,
+            nbits: 0,
+            prefix: Vec::new(),
+            extranonce_size: 0,
+            have_previous: false,
+            have_current: false,
+            require_version_rolling: false,
+            fixed_version: false,
+            version_rolling_refused: false,
+            state: 0,
+            current: Job::default(),
+            error: String::new(),
+            max_payload: MAX_PAYLOAD,
+            max_job_memory: MAX_JOB_MEMORY,
+        }
+    }
 }
 
 impl Protocol {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with_psram(psram: bool) -> Self {
+        let (max_payload, max_job_memory) =
+            if psram { (PSRAM_MAX_PAYLOAD, PSRAM_MAX_JOB_MEMORY) } else { (MAX_PAYLOAD, MAX_JOB_MEMORY) };
+        Protocol { max_payload, max_job_memory, ..Self::default() }
+    }
+
+    pub fn max_payload(&self) -> usize {
+        self.max_payload
+    }
+
+    pub fn max_job_memory(&self) -> usize {
+        self.max_job_memory
     }
 
     /// SetupConnection. `hardware` names the device ("ESP32",
@@ -311,9 +350,10 @@ impl Protocol {
 
     pub fn handle(&mut self, f: &Frame) -> Event {
         self.acknowledgments.clear();
-        // Adjust max payload based on PSRAM availability to avoid internal RAM fragmentation.
-        let limit = if has_psram() { MAX_PAYLOAD } else { 8192 };
-        if f.extension & 0x7fff != 0 || f.payload.len() > limit {
+        if f.extension & 0x7fff != 0 {
+            return Event::None; // SV2 spec 3.4.1: ignore unknown extensions
+        }
+        if f.payload.len() > self.max_payload {
             return self.fail("Unsupported SV2 frame");
         }
         let mut r = Reader::new(&f.payload);
@@ -546,9 +586,7 @@ impl Protocol {
                 bytes += old.job.coinb1.len() + old.job.coinb2.len();
             }
         }
-        // Cumulative job memory limit: 32768 for PSRAM boards, 16384 for non-PSRAM.
-        let job_limit = if has_psram() { 32768 } else { 16384 };
-        if bytes > job_limit {
+        if bytes > self.max_job_memory {
             return self.fail("SV2 pending job memory limit exceeded");
         }
         let future = slot.future;
